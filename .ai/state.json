@@ -1,7 +1,7 @@
 {
-  "status": "scaffold_ready",
+  "status": "deploying",
   "goal": "v1: upload→OCR/LLM stub→заявки Postgres на Lenovo",
-  "next": "deploy compose + smoke /health; затем реальный OCR pipeline",
+  "next": "smoke /health после compose; ollama pull qwen2.5:3b; затем реальный OCR",
   "blockers": [
     "нет GPU — только CPU LLM после OCR",
     "полный UI/ведомость ещё не в скоупе каркаса"
@@ -10,7 +10,8 @@
     "docker-compose.yml",
     "api/app/main.py",
     "README.md",
-    ".env.example"
+    "docs/index.html",
+    "deploy/sync-to-lenovo.ps1"
   ],
-  "updated": "2026-04-10"
+  "updated": "2026-12-10"
 }
