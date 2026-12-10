@@ -1,17 +1,17 @@
 {
   "v": 4,
   "updated": "2026-12-10",
-  "status": "batch_ocr_live",
-  "goal": "Batch OCR/HITL + accuracy on Lenovo",
-  "next": "when CF connector healthy, switch apiBase to https://api-kazna.vzapare.ru",
+  "status": "public_api_lhr_restored",
+  "goal": "Batch OCR/HITL + upload progress UX",
+  "next": "CF named tunnel still 1033; keep LHR URL in sync on rotate",
   "blockers": [
-    "CF named tunnel 0 connections / 1033 from this network"
+    "CF connector active but 0 edge connections (1033)"
   ],
   "hot_files": [
-    "api/app/main.py",
-    "api/app/pipeline/extract.py",
-    "ocr/app/preprocess.py",
+    "docs/api-config.json",
     "ui/src/App.tsx",
+    "ui/src/api.ts",
+    "deploy/refresh-lhr-url.sh",
     "docs/BT_STATUS.md"
   ]
 }

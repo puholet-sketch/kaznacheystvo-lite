@@ -46,7 +46,7 @@
 **Публично:**
 
 - **UI:** https://puholet-sketch.github.io/kaznacheystvo-lite/
-- **API:** https://9f69fbdbea9fa4.app.lhr.life (см. `docs/api-config.json`). CORS `*`. OCR только через API (`:3020` не публикуется).
+- **API:** https://5b8c850fee8e6d.app.lhr.life (см. `docs/api-config.json`; LHR URL ротируется). CORS `*`. OCR только через API (`:3020` не публикуется).
 
 Пересборка Pages: `pwsh deploy/build-pages.ps1` или вручную  
 `VITE_BASE=/kaznacheystvo-lite/ VITE_API_BASE=https://… npm run build` → копировать `ui/dist` в `docs/` (+ `404.html`).  

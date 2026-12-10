@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Article,
   BankAccount,
@@ -10,12 +10,19 @@ import {
   Health,
   Job,
   JobResult,
+  LAN_UI_HINT,
   Org,
   PaymentRequest,
   Sheet,
+  UPLOAD_PIPELINE,
+  UploadTrackStage,
   api,
+  formatApiError,
+  formatBytes,
   formatMoney,
   getAccessToken,
+  getApiBase,
+  jobToTrackStage,
   rowHighlightClass,
   setAccessToken,
   statusLabel,
@@ -25,8 +32,20 @@ import {
 type Page = "requests" | "sheets" | "settings" | "review";
 type SettingsTab = "orgs" | "accounts" | "counterparties" | "articles" | "access";
 
+type LocalUploadItem = {
+  key: string;
+  file: File;
+  filename: string;
+  size: number;
+  stage: UploadTrackStage;
+  uploadPct: number;
+  jobId?: string;
+  error?: string;
+};
+
 const ACCEPT_FILES = ".pdf,image/*,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp";
 const ACTIVE_JOB = new Set(["uploaded", "queued", "processing", "needs_hitl", "done", "error"]);
+const PIPELINE_ACTIVE = new Set(["uploaded", "queued", "processing"]);
 
 const emptyFields = (): Fields => Object.fromEntries(EDITABLE_KEYS.map((k) => [k, ""]));
 
@@ -84,8 +103,14 @@ export default function App() {
   const [reviewIndex, setReviewIndex] = useState(0);
   const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
   const [uploadNote, setUploadNote] = useState<string | null>(null);
+  const [uploadItems, setUploadItems] = useState<LocalUploadItem[]>([]);
   const [tokenDraft, setTokenDraft] = useState(getAccessToken());
   const [selectedSheet, setSelectedSheet] = useState<Sheet | null>(null);
+  const lastFilesRef = useRef<File[]>([]);
+
+  const patchUpload = useCallback((key: string, patch: Partial<LocalUploadItem>) => {
+    setUploadItems((prev) => prev.map((it) => (it.key === key ? { ...it, ...patch } : it)));
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -121,8 +146,9 @@ export default function App() {
         const acc = await api.listAccounts();
         setAccounts(acc.items);
       }
+      setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(formatApiError(e));
     }
   }, [orgFilter, filters]);
 
@@ -131,7 +157,7 @@ export default function App() {
       const s = await api.listSheets();
       setSheets(s.items);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(formatApiError(e));
     }
   }, []);
 
@@ -143,20 +169,46 @@ export default function App() {
         (j) => j.status === "needs_hitl" || (j.status === "done" && j.hitl_required)
       );
       setReviewQueue(queue);
+
+      setUploadItems((prev) => {
+        if (!prev.length) return prev;
+        return prev.map((it) => {
+          if (!it.jobId) return it;
+          const job = list.items.find((j) => j.id === it.jobId);
+          if (!job) return it;
+          const hasOcr = Boolean(job.result?.ocr_text_preview || (job.result?.ocr_char_count ?? 0) > 0);
+          const hasFields = Boolean(job.result?.fields && Object.keys(job.result.fields).length);
+          const stage = jobToTrackStage(job.status, { hasOcrText: hasOcr, hasFields });
+          return {
+            ...it,
+            stage,
+            error: job.error || (stage === "error" ? it.error : undefined),
+            uploadPct: stage === "uploading" ? it.uploadPct : stage === "queued" ? 0 : 100,
+          };
+        });
+      });
     } catch {
       /* jobs optional while API boots */
     }
   }, []);
 
+  const pipelineBusy = useMemo(
+    () =>
+      uploadItems.some((it) => !["done", "needs_hitl", "error"].includes(it.stage)) ||
+      jobs.some((j) => PIPELINE_ACTIVE.has(j.status)),
+    [uploadItems, jobs]
+  );
+
   useEffect(() => {
     void refresh();
     void refreshJobs();
+    const ms = pipelineBusy ? 2500 : 8000;
     const t = setInterval(() => {
       void refresh();
       void refreshJobs();
-    }, 8000);
+    }, ms);
     return () => clearInterval(t);
-  }, [refresh, refreshJobs]);
+  }, [refresh, refreshJobs, pipelineBusy]);
 
   useEffect(() => {
     if (page === "sheets") void refreshSheets();
@@ -191,27 +243,75 @@ export default function App() {
     if (!fileList) return;
     const files = Array.from(fileList).filter((f) => f.size > 0);
     if (!files.length) return;
+    lastFilesRef.current = files;
     setError(null);
     setUploadNote(null);
     setLoading(true);
+    setPage("requests");
+
+    const stamp = Date.now();
+    const local: LocalUploadItem[] = files.map((file, i) => ({
+      key: `${stamp}-${i}-${file.name}`,
+      file,
+      filename: file.name,
+      size: file.size,
+      stage: "queued",
+      uploadPct: 0,
+    }));
+    setUploadItems(local);
+
     const orgId = orgFilter !== "all" ? orgFilter : undefined;
+    let okCount = 0;
     try {
-      if (files.length === 1) {
-        const res = await api.upload(files[0], orgId);
-        setUploadNote(`Загружено: ${files[0].name} → заявка #${res.request_number ?? "…"} (HITL)`);
-      } else {
-        const res = await api.uploadBatch(files, orgId);
+      // Per-file XHR: real upload %; then server jobs drive OCR/LLM stages.
+      for (const item of local) {
+        patchUpload(item.key, { stage: "uploading", uploadPct: 0, error: undefined });
+        try {
+          const res = await api.upload(item.file, orgId, (pct) => {
+            patchUpload(item.key, { stage: "uploading", uploadPct: pct });
+          });
+          okCount += 1;
+          patchUpload(item.key, {
+            stage: "uploaded",
+            uploadPct: 100,
+            jobId: res.job_id,
+          });
+        } catch (e) {
+          const msg = formatApiError(e);
+          patchUpload(item.key, { stage: "error", error: msg });
+          setError(msg);
+        }
+      }
+      if (okCount > 0) {
         setUploadNote(
-          `Пакет: ${res.count} файл(ов) в очереди (uploaded → processing → needs_review)`
+          okCount === files.length
+            ? `Загружено ${okCount} файл(ов) — идёт OCR → LLM`
+            : `Загружено ${okCount} из ${files.length}; остальные с ошибкой`
         );
+      } else {
+        setUploadNote(null);
       }
       await Promise.all([refresh(), refreshJobs()]);
-      setPage("requests");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = formatApiError(e);
+      setError(msg);
+      setUploadNote(null);
+      setUploadItems((prev) =>
+        prev.map((it) =>
+          ["done", "needs_hitl", "error"].includes(it.stage)
+            ? it
+            : { ...it, stage: "error", error: msg }
+        )
+      );
     } finally {
       setLoading(false);
     }
+  };
+
+  const retryLastUpload = () => {
+    setError(null);
+    if (lastFilesRef.current.length) void onFiles(lastFilesRef.current);
+    else void refresh();
   };
 
   const openCreate = () => {
@@ -501,12 +601,31 @@ export default function App() {
         )}
 
         {error && (
-          <p className="error-banner">
-            {error}
-            <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={() => setError(null)}>
-              закрыть
-            </button>
-          </p>
+          <div className="error-banner" role="alert">
+            <div className="error-banner__text">
+              <strong>Ошибка API</strong>
+              <span>{error}</span>
+              {/нет связи|failed to fetch|туннел/i.test(error) && (
+                <span className="muted tiny">
+                  LAN UI: <a href={LAN_UI_HINT}>{LAN_UI_HINT}</a>
+                  {getApiBase() ? (
+                    <>
+                      {" "}
+                      · текущий apiBase: <code>{getApiBase()}</code>
+                    </>
+                  ) : null}
+                </span>
+              )}
+            </div>
+            <div className="error-banner__actions">
+              <button className="btn btn-primary" type="button" onClick={() => retryLastUpload()}>
+                Повторить
+              </button>
+              <button className="btn btn-ghost" type="button" onClick={() => setError(null)}>
+                закрыть
+              </button>
+            </div>
+          </div>
         )}
 
         {page === "review" && (
@@ -613,11 +732,11 @@ export default function App() {
               >
                 <strong>
                   {loading
-                    ? "Ставим в очередь…"
+                    ? "Загрузка файлов…"
                     : "PDF / сканы: несколько файлов или drag-and-drop"}
                 </strong>
                 <span className="muted tiny">
-                  Сразу создаются заявки (needs_review / HITL), OCR+LLM идут в фоне
+                  Прогресс: загрузка (байты) → OCR → LLM → HITL. Заявки создаются сразу.
                 </span>
                 <input
                   id="file-input"
@@ -631,6 +750,15 @@ export default function App() {
                   }}
                 />
               </div>
+              {uploadItems.length > 0 && (
+                <UploadProgressPanel
+                  items={uploadItems}
+                  onClear={() => {
+                    setUploadItems([]);
+                    setUploadNote(null);
+                  }}
+                />
+              )}
               {uploadNote && <p className="upload-note">{uploadNote}</p>}
               <div className="filters">
                 <input
@@ -1217,6 +1345,119 @@ export default function App() {
           </form>
         </div>
       )}
+    </div>
+  );
+}
+
+function stageRank(stage: UploadTrackStage): number {
+  const order: UploadTrackStage[] = [
+    "queued",
+    "uploading",
+    "uploaded",
+    "ocr",
+    "llm",
+    "needs_hitl",
+    "done",
+  ];
+  if (stage === "error") return -1;
+  const i = order.indexOf(stage);
+  return i >= 0 ? i : 0;
+}
+
+function UploadProgressPanel({
+  items,
+  onClear,
+}: {
+  items: LocalUploadItem[];
+  onClear: () => void;
+}) {
+  const finished = items.filter((it) =>
+    ["done", "needs_hitl", "error"].includes(it.stage)
+  ).length;
+  const okDone = items.filter((it) => ["done", "needs_hitl"].includes(it.stage)).length;
+  const pct = items.length ? Math.round((finished / items.length) * 100) : 0;
+  const allSettled = finished === items.length && items.length > 0;
+
+  return (
+    <div className="upload-progress">
+      <div className="upload-progress__head">
+        <strong>
+          Пакет: {finished}/{items.length} готово
+          {okDone > 0 ? ` · OK ${okDone}` : ""}
+        </strong>
+        {allSettled && (
+          <button className="btn btn-ghost" type="button" onClick={onClear}>
+            очистить
+          </button>
+        )}
+      </div>
+      <div className="upload-progress__bar" aria-hidden>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+      <ul className="upload-progress__list">
+        {items.map((it) => {
+          const rank = stageRank(it.stage);
+          const finalStep: UploadTrackStage =
+            it.stage === "needs_hitl" ? "needs_hitl" : it.stage === "error" ? "error" : "done";
+          const displaySteps: UploadTrackStage[] = [
+            "queued",
+            "uploading",
+            "uploaded",
+            "ocr",
+            "llm",
+            finalStep === "error" ? "error" : finalStep,
+          ];
+          return (
+            <li key={it.key} className="upload-progress__row">
+              <div className="upload-progress__meta">
+                <strong>{it.filename}</strong>
+                <span className="muted tiny">{formatBytes(it.size)}</span>
+                <span
+                  className={`chip ${
+                    it.stage === "error"
+                      ? "bad"
+                      : ["needs_hitl", "uploading", "ocr", "llm", "uploaded", "queued"].includes(it.stage)
+                        ? "warn"
+                        : it.stage === "done"
+                          ? "ok"
+                          : "accent"
+                  }`}
+                >
+                  {statusLabel(it.stage)}
+                  {it.stage === "uploading" ? ` ${it.uploadPct}%` : ""}
+                </span>
+              </div>
+              {it.error && <span className="muted tiny">{it.error}</span>}
+              {it.stage === "uploading" && (
+                <div className="upload-progress__filebar" aria-hidden>
+                  <span style={{ width: `${it.uploadPct}%` }} />
+                </div>
+              )}
+              <div className="upload-progress__steps">
+                {displaySteps.map((step) => {
+                  let cls = "upload-progress__step";
+                  if (it.stage === "error" && (step === "error" || step === it.stage)) {
+                    cls += " is-error";
+                  } else if (step === it.stage) {
+                    cls += " is-active";
+                  } else if (
+                    stageRank(step) < rank ||
+                    (["done", "needs_hitl"].includes(it.stage) &&
+                      ["queued", "uploading", "uploaded", "ocr", "llm"].includes(step))
+                  ) {
+                    cls += " is-done";
+                  }
+                  return (
+                    <span key={`${it.key}-${step}`} className={cls}>
+                      {statusLabel(step)}
+                    </span>
+                  );
+                })}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

@@ -2,12 +2,28 @@ let API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
 let apiReady: Promise<void> | null = null;
 
 const TOKEN_KEY = "kazna_access_token";
+export const LAN_UI_HINT = "http://192.168.1.39:3011";
+
+function isLanHost(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname.endsWith(".local") ||
+    /^192\.168\./.test(hostname) ||
+    /^10\./.test(hostname)
+  );
+}
 
 /** Load optional runtime override from public/api-config.json (Pages / gh-pages). */
 export function initApiBase(): Promise<void> {
   if (!apiReady) {
     apiReady = (async () => {
       try {
+        // LAN UI (:3011) uses nginx same-origin proxy — don't force public tunnel.
+        if (typeof location !== "undefined" && isLanHost(location.hostname)) {
+          API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
+          return;
+        }
         const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
         const res = await fetch(`${base}api-config.json`, { cache: "no-store" });
         if (!res.ok) return;
@@ -25,6 +41,25 @@ export function getApiBase(): string {
   return API_BASE;
 }
 
+/** Human-readable network / API errors for banners. */
+export function formatApiError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("networkerror") ||
+    lower.includes("load failed") ||
+    lower.includes("network request failed")
+  ) {
+    const base = API_BASE || "(same-origin)";
+    return (
+      `Нет связи с API (${base}). Публичный туннель мог отвалиться. ` +
+      `В локальной сети откройте ${LAN_UI_HINT} или нажмите «Повторить».`
+    );
+  }
+  return raw;
+}
+
 export function getAccessToken(): string {
   return localStorage.getItem(TOKEN_KEY) || "";
 }
@@ -39,7 +74,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers || {});
   const token = getAccessToken();
   if (token) headers.set("X-Access-Token", token);
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  } catch (e) {
+    throw new Error(formatApiError(e));
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -52,6 +92,51 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+function xhrJson<T>(
+  method: string,
+  path: string,
+  body: FormData | null,
+  onUploadProgress?: (pct: number) => void
+): Promise<T> {
+  return initApiBase().then(
+    () =>
+      new Promise<T>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(method, `${API_BASE}${path}`);
+        const token = getAccessToken();
+        if (token) xhr.setRequestHeader("X-Access-Token", token);
+        xhr.upload.onprogress = (ev) => {
+          if (!onUploadProgress || !ev.lengthComputable || ev.total <= 0) return;
+          onUploadProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        };
+        xhr.onload = () => {
+          if (xhr.status === 204) {
+            resolve(undefined as T);
+            return;
+          }
+          let data: unknown = null;
+          try {
+            data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+          } catch {
+            data = xhr.responseText;
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(data as T);
+            return;
+          }
+          const detail =
+            data && typeof data === "object" && data !== null && "detail" in data
+              ? (data as { detail: unknown }).detail
+              : xhr.statusText;
+          reject(new Error(typeof detail === "string" ? detail : JSON.stringify(detail)));
+        };
+        xhr.onerror = () => reject(new Error(formatApiError(new Error("Failed to fetch"))));
+        xhr.onabort = () => reject(new Error("Загрузка отменена"));
+        xhr.send(body);
+      })
+  );
 }
 
 export type Health = {
@@ -338,19 +423,34 @@ export const api = {
         include_result: opts.include_result,
       })}`
     ),
-  upload: async (file: File, organization_id?: string) => {
+  upload: async (
+    file: File,
+    organization_id?: string,
+    onUploadProgress?: (pct: number) => void
+  ) => {
     const fd = new FormData();
     fd.append("file", file);
     const q = organization_id ? `?organization_id=${encodeURIComponent(organization_id)}` : "";
-    return req<UploadMeta>(`/api/v1/documents/upload${q}`, { method: "POST", body: fd });
+    return xhrJson<UploadMeta>(
+      "POST",
+      `/api/v1/documents/upload${q}`,
+      fd,
+      onUploadProgress
+    );
   },
-  uploadBatch: async (files: File[], organization_id?: string) => {
+  uploadBatch: async (
+    files: File[],
+    organization_id?: string,
+    onUploadProgress?: (pct: number) => void
+  ) => {
     const fd = new FormData();
     files.forEach((f) => fd.append("files", f));
     const q = organization_id ? `?organization_id=${encodeURIComponent(organization_id)}` : "";
-    return req<{ count: number; items: UploadMeta[]; status: string }>(
+    return xhrJson<{ count: number; items: UploadMeta[]; status: string }>(
+      "POST",
       `/api/v1/documents/upload-batch${q}`,
-      { method: "POST", body: fd }
+      fd,
+      onUploadProgress
     );
   },
   confirmJob: (jobId: string, fields: Fields, applicant?: string, organization_id?: string) =>
@@ -429,6 +529,16 @@ export const EDITABLE_KEYS = [
   "pay_by",
 ] as const;
 
+export type UploadTrackStage =
+  | "queued"
+  | "uploading"
+  | "uploaded"
+  | "ocr"
+  | "llm"
+  | "needs_hitl"
+  | "done"
+  | "error";
+
 export function statusLabel(s: string): string {
   const map: Record<string, string> = {
     draft: "Черновик",
@@ -440,13 +550,60 @@ export function statusLabel(s: string): string {
     needs_hitl: "Нужна проверка",
     done: "Готово",
     confirmed: "Подтверждено",
-    processing: "Обработка",
-    uploaded: "Загружено",
+    processing: "OCR → LLM",
+    uploaded: "На сервере",
     queued: "В очереди",
+    uploading: "Загрузка",
+    ocr: "OCR",
+    llm: "LLM",
     error: "Ошибка",
   };
   return map[s] || s;
 }
+
+/** Map server job.status (+ local upload state) to UI pipeline stage. */
+export function jobToTrackStage(
+  status: string,
+  opts?: { hasOcrText?: boolean; hasFields?: boolean }
+): UploadTrackStage {
+  switch (status) {
+    case "queued":
+      return "queued";
+    case "uploading":
+      return "uploading";
+    case "uploaded":
+      return "uploaded";
+    case "processing":
+      // API does not split OCR vs LLM — show llm once OCR text exists in result.
+      if (opts?.hasFields) return "llm";
+      if (opts?.hasOcrText) return "llm";
+      return "ocr";
+    case "needs_hitl":
+      return "needs_hitl";
+    case "done":
+    case "confirmed":
+      return "done";
+    case "error":
+      return "error";
+    default:
+      return "uploaded";
+  }
+}
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} Б`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} КБ`;
+  return `${(n / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
+export const UPLOAD_PIPELINE: UploadTrackStage[] = [
+  "queued",
+  "uploading",
+  "uploaded",
+  "ocr",
+  "llm",
+  "done",
+];
 
 export function formatMoney(v?: number | null): string {
   if (v == null || Number.isNaN(v)) return "—";
