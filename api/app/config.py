@@ -12,9 +12,18 @@ class Settings(BaseSettings):
     upload_dir: str = "/data/uploads"
     sheets_dir: str = "/data/uploads/sheets"
     app_name: str = "kaznacheystvo-lite"
-    build_stamp: str = "2026-12-10 · batch-ocr"
+    build_stamp: str = "2026-12-11 · cf-stable"
     # Если задан — все /api/* требуют заголовок X-Access-Token (LAN без токена)
     access_token: str = ""
+    # CSV origins for browser UI (CF + Pages + LAN). Empty = allow all.
+    cors_origins: str = (
+        "https://kazna.vzapare.ru,"
+        "https://puholet-sketch.github.io,"
+        "http://192.168.1.39:3011,"
+        "http://127.0.0.1:3011,"
+        "http://localhost:3011,"
+        "http://localhost:5173"
+    )
 
 
 settings = Settings()

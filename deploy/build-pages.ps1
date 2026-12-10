@@ -4,29 +4,29 @@ $root = Split-Path $PSScriptRoot -Parent
 $ui = Join-Path $root "ui"
 $docs = Join-Path $root "docs"
 
-# Sync live public API URL from Lenovo if reachable
+# CF is primary; keep LHR only as optional fallback if Lenovo still publishes one
+$cfgPath = Join-Path $ui "public\api-config.json"
+$fallback = $null
 try {
   $url = (ssh -o ConnectTimeout=6 -i "$env:USERPROFILE\.ssh\id_samostroy_lenovo" sa@192.168.1.39 "tr -d '[:space:]' < ~/.config/kaznacheystvo-lite/public_api_url" 2>$null)
-  if ($url -match '^https://') {
-    $cfgPath = Join-Path $ui "public\api-config.json"
-    $cfg = @{
-      apiBase = $url
-      preferredApiBase = "https://api-kazna.vzapare.ru"
-      note = "apiBase from Lenovo LHR; preferredApiBase is CF tunnel hostname."
-    } | ConvertTo-Json
-    Set-Content -Path $cfgPath -Value $cfg -Encoding utf8
-    Write-Host "api-config.json -> $url"
-  }
+  if ($url -match '^https://.*lhr\.life') { $fallback = $url }
 } catch {
-  Write-Host "WARN: could not sync Lenovo public_api_url; using existing api-config.json"
+  Write-Host "WARN: could not read Lenovo LHR fallback URL"
 }
+$cfg = [ordered]@{
+  note = "Primary CF tunnel; LHR is optional fallback only. LAN UI uses nginx same-origin."
+  apiBase = "https://api-kazna.vzapare.ru"
+  preferredApiBase = "https://api-kazna.vzapare.ru"
+}
+if ($fallback) { $cfg.fallbackApiBase = $fallback }
+($cfg | ConvertTo-Json) | Set-Content -Path $cfgPath -Encoding utf8
+Write-Host "api-config.json -> $($cfg.apiBase) (fallback=$fallback)"
 
 Push-Location $ui
 try {
   if (-not (Test-Path "node_modules")) { npm install }
   $env:VITE_BASE = "/kaznacheystvo-lite/"
-  # empty = rely on api-config.json (avoids baking a rotating LHR host into JS)
-  $env:VITE_API_BASE = ""
+  $env:VITE_API_BASE = "https://api-kazna.vzapare.ru"
   npm run build
 } finally {
   Pop-Location

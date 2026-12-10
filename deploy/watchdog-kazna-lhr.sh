@@ -66,13 +66,14 @@ import base64, json, os
 url = os.environ["KAZNA_PUBLISH_URL"].rstrip("/")
 meta = json.loads(os.environ["KAZNA_PUBLISH_META"])
 cfg = {
+  "apiBase": "https://api-kazna.vzapare.ru",
   "preferredApiBase": "https://api-kazna.vzapare.ru",
-  "apiBase": url,
-  "note": "apiBase from Lenovo LHR; preferredApiBase is CF tunnel hostname. LAN: http://192.168.1.39:3011",
+  "fallbackApiBase": url,
+  "note": "Primary CF; LHR optional fallback only. LAN: http://192.168.1.39:3011",
 }
 raw = (json.dumps(cfg, ensure_ascii=False, indent=2) + "\n").encode()
 print(json.dumps({
-  "message": "chore: refresh public LHR apiBase",
+  "message": "chore: refresh LHR fallbackApiBase (CF remains primary)",
   "content": base64.b64encode(raw).decode(),
   "sha": meta["sha"],
   "branch": "main",

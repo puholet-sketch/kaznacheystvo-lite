@@ -1,17 +1,15 @@
 {
   "v": 4,
-  "updated": "2026-12-10",
-  "status": "public_api_lhr_restored",
-  "goal": "Batch OCR/HITL + upload progress UX",
-  "next": "CF named tunnel still 1033; keep LHR URL in sync on rotate",
-  "blockers": [
-    "CF connector active but 0 edge connections (1033)"
-  ],
+  "updated": "2026-12-11",
+  "status": "cf_stable_hosting",
+  "goal": "Stable CF hosting kazna.vzapare.ru",
+  "next": "Verify create/list via api-kazna from ASUS after deploy",
+  "blockers": [],
   "hot_files": [
     "docs/api-config.json",
-    "ui/src/App.tsx",
+    "deploy/cf-bring-up.sh",
+    "api/app/main.py",
     "ui/src/api.ts",
-    "deploy/refresh-lhr-url.sh",
-    "docs/BT_STATUS.md"
+    "README.md"
   ]
 }

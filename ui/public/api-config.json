@@ -1,5 +1,6 @@
 {
-  "note": "apiBase from Lenovo LHR; preferredApiBase is CF tunnel hostname.",
-  "apiBase": "https://7c9288665423f1.app.lhr.life",
-  "preferredApiBase": "https://api-kazna.vzapare.ru"
+  "note": "Primary CF tunnel; LHR is optional fallback only. LAN UI uses nginx same-origin.",
+  "apiBase": "https://api-kazna.vzapare.ru",
+  "preferredApiBase": "https://api-kazna.vzapare.ru",
+  "fallbackApiBase": "https://a16942280a6c20.app.lhr.life"
 }

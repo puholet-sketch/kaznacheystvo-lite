@@ -14,7 +14,13 @@ function isLanHost(hostname: string): boolean {
   );
 }
 
-/** Load optional runtime override from public/api-config.json (Pages / gh-pages). */
+type ApiConfigFile = {
+  apiBase?: string;
+  preferredApiBase?: string;
+  fallbackApiBase?: string;
+};
+
+/** Load optional runtime override from public/api-config.json (Pages / CF UI). */
 export function initApiBase(): Promise<void> {
   if (!apiReady) {
     apiReady = (async () => {
@@ -24,11 +30,14 @@ export function initApiBase(): Promise<void> {
           API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
           return;
         }
+        const baked = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
+        if (baked) API_BASE = baked;
         const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
         const res = await fetch(`${base}api-config.json`, { cache: "no-store" });
         if (!res.ok) return;
-        const j = (await res.json()) as { apiBase?: string };
-        if (j.apiBase) API_BASE = String(j.apiBase).replace(/\/$/, "");
+        const j = (await res.json()) as ApiConfigFile;
+        const primary = (j.preferredApiBase || j.apiBase || "").replace(/\/$/, "");
+        if (primary) API_BASE = primary;
       } catch {
         /* keep VITE_API_BASE / same-origin */
       }

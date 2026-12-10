@@ -13,14 +13,14 @@ print("success", r.get("success"), "errors", r.get("errors"));
 [print(t["name"], t["id"], t.get("status"), "conns", len(t.get("connections") or [])) for t in (r.get("result") or [])]'
 
 echo "=== put ingress ==="
-BODY='{"config":{"ingress":[{"hostname":"api.vzapare.ru","service":"http://127.0.0.1:8787"},{"hostname":"api-titan.vzapare.ru","service":"http://127.0.0.1:3001"},{"hostname":"api-kazna.vzapare.ru","service":"http://127.0.0.1:3010"},{"service":"http_status:404"}],"warp-routing":{"enabled":false}}}'
+BODY='{"config":{"ingress":[{"hostname":"api.vzapare.ru","service":"http://127.0.0.1:8787"},{"hostname":"api-titan.vzapare.ru","service":"http://127.0.0.1:3001"},{"hostname":"api-kazna.vzapare.ru","service":"http://127.0.0.1:3010"},{"hostname":"kazna.vzapare.ru","service":"http://127.0.0.1:3011"},{"service":"http_status:404"}],"warp-routing":{"enabled":false}}}'
 curl -sS -X PUT "${AUTH[@]}" \
   "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/cfd_tunnel/$T/configurations" \
   -d "$BODY" | python3 -c 'import sys,json; r=json.load(sys.stdin); print("cfg", r.get("success"), r.get("errors")); print(r.get("result",{}).get("config",{}).get("ingress"))'
 
 ZONE=$(curl -sS "${AUTH[@]}" "https://api.cloudflare.com/client/v4/zones?name=vzapare.ru" | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"][0]["id"])')
 echo "zone=$ZONE"
-for name in api-kazna api api-titan; do
+for name in kazna api-kazna api api-titan; do
   host="${name}.vzapare.ru"
   if [[ "$name" == "api" ]]; then host="api.vzapare.ru"; fi
   existing=$(curl -sS "${AUTH[@]}" "https://api.cloudflare.com/client/v4/zones/$ZONE/dns_records?name=$host" \

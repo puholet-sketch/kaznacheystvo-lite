@@ -49,9 +49,10 @@ TRANSITIONS: dict[str, set[str]] = {
 }
 
 app = FastAPI(title="Казначейство Лайт", version="1.1.0")
+_cors = [o.strip() for o in (settings.cors_origins or "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors or ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -2,14 +2,15 @@
 
 Лайт-казначейство: заявки на оплату, OCR/LLM счетов, платёжные ведомости PDF, справочники.
 
-**Приложение (GitHub Pages):** https://puholet-sketch.github.io/kaznacheystvo-lite/  
-**Публичный API (сейчас):** https://7c9288665423f1.app.lhr.life — localhost.run с Lenovo (`:3010`)  
-**CF hostname (цель):** https://api-kazna.vzapare.ru → `:3010` (ingress+DNS готовы; connector пока 0 conns / 1033)  
+**UI (основной):** https://kazna.vzapare.ru  
+**API:** https://api-kazna.vzapare.ru → Lenovo `:3010`  
+**Зеркало UI (GitHub Pages):** https://puholet-sketch.github.io/kaznacheystvo-lite/  
 **Репозиторий:** https://github.com/puholet-sketch/kaznacheystvo-lite  
 **БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)
 
-> **LHR:** URL вида `*.app.lhr.life` **ротируется** при рестарте туннеля. Актуальный — в `docs/api-config.json` (`apiBase`) и `~/.config/kaznacheystvo-lite/public_api_url` на Lenovo. Watchdog на Lenovo: `deploy/install-kazna-lhr-watchdog.sh` (рестарт LHR + опц. publish `api-config.json` при наличии `GITHUB_TOKEN`).  
-> **Надёжный LAN:** http://192.168.1.39:3011 (UI) / http://192.168.1.39:3010 (API) — не зависит от LHR/Pages. После ручной смены URL без токена: `pwsh deploy/build-pages.ps1` → commit/push `docs/`.
+> **Cloudflare:** named tunnel `kazna-public` (`4d541cc2-…`) на Lenovo (`samostroy-tunnel.service`). Hostnames: `kazna`→`:3011`, `api-kazna`→`:3010`, плюс `api.vzapare.ru`→`:8787` и `api-titan.vzapare.ru`→`:3001` (не трогать). Старый tunnel `samostroy` (`ab87fe84-…`) down — не использовать.  
+> **LHR (опциональный fallback):** `*.app.lhr.life` ротируется; хранится в `fallbackApiBase` / `~/.config/kaznacheystvo-lite/public_api_url`. Primary всегда `https://api-kazna.vzapare.ru`.  
+> **LAN:** http://192.168.1.39:3011 (UI) / http://192.168.1.39:3010 (API).
 
 ## Что умеет
 
@@ -46,12 +47,12 @@
 
 **Публично:**
 
-- **UI:** https://puholet-sketch.github.io/kaznacheystvo-lite/
-- **API:** https://7c9288665423f1.app.lhr.life (см. `docs/api-config.json`; LHR URL ротируется). CORS `*`. OCR только через API (`:3020` не публикуется).
+- **UI:** https://kazna.vzapare.ru (CF tunnel → nginx `:3011`)
+- **API:** https://api-kazna.vzapare.ru (`/health`, `/api/v1/…`). CORS: `kazna.vzapare.ru` + GitHub Pages + LAN.
+- **Зеркало:** https://puholet-sketch.github.io/kaznacheystvo-lite/ (тот же `apiBase`). OCR только через API (`:3020` не публикуется).
 
-Пересборка Pages: `pwsh deploy/build-pages.ps1` или вручную  
-`VITE_BASE=/kaznacheystvo-lite/ VITE_API_BASE=https://… npm run build` → копировать `ui/dist` в `docs/` (+ `404.html`).  
-Когда CF connector станет healthy — переключить `VITE_API_BASE` / `apiBase` на `https://api-kazna.vzapare.ru`.
+Пересборка Pages: `pwsh deploy/build-pages.ps1`  
+(`VITE_API_BASE=https://api-kazna.vzapare.ru`, `docs/api-config.json`).
 
 **LAN (Lenovo):**
 
@@ -59,9 +60,17 @@
 - **API health:** http://192.168.1.39:3010/health
 - **API docs:** http://192.168.1.39:3010/docs
 
-LAN UI проксирует `/api` и `/health` (same-origin). Pages UI читает `api-config.json`.
+LAN UI проксирует `/api` и `/health` (same-origin). CF/Pages UI читают `api-config.json` → `api-kazna`.
 
 Опционально: `ACCESS_TOKEN` в `.env` + ввод токена в Настройки → Доступ.
+
+### Cloudflare tunnel (Lenovo)
+
+```bash
+systemctl --user status samostroy-tunnel.service
+# bring-up / refresh ingress+DNS (safe for api/api-titan):
+bash ~/kaznacheystvo-lite/deploy/cf-bring-up.sh
+```
 
 ## Запуск на Lenovo
 
