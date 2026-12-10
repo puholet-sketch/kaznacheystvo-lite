@@ -1,0 +1,21 @@
+.env
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+data/uploads/*
+!data/uploads/.gitkeep
+*.tgz
+.DS_Store
+.idea/
+.vscode/
+# Образцы счетов — локальные фикстуры, не в репозитории
+*.pdf
+*.PDF
+# Секреты / локаль
+*.pem
+*.key
+.python-version
+dist/
+build/
+*.egg-info/

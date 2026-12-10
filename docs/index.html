@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Казначейство Лайт</title>
+  <meta name="description" content="Лайт-казначейство: заявки на оплату, OCR счетов и платёжные ведомости. Self-host OSS." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="brand-name">Казначейство Лайт</span>
+    </div>
+    <nav>
+      <a href="#features">Возможности</a>
+      <a href="#stack">Стек</a>
+      <a href="https://github.com/puholet-sketch/kaznacheystvo-lite">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">Self-host · OCR · заявки на оплату</p>
+      <h1>Заявки, счета и ведомости — без облачного OCR</h1>
+      <p class="lead">
+        Программа для ведения заявок на оплату и формирования платёжной ведомости для бухгалтерии.
+        PDF или скан счёта → автозаполнение полей → контроль человеком → PDF-ведомость.
+      </p>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/puholet-sketch/kaznacheystvo-lite">Репозиторий</a>
+        <a class="btn btn-ghost" href="https://github.com/puholet-sketch/kaznacheystvo-lite#readme">Как запустить</a>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <h2>Что делает продукт</h2>
+      <ul class="list">
+        <li>Список заявок с фильтрами, подсветкой «сегодня / просрочено / оплачено».</li>
+        <li>Шапка со счетами организации, суммой заявок на сегодня и остатком после платежей.</li>
+        <li>Создание заявки вручную или из PDF/скана (OCR + LLM, затем проверка человеком).</li>
+        <li>Несколько организаций, контрагенты, статьи затрат.</li>
+        <li>Платёжная ведомость по отмеченным заявкам → PDF с вложениями первички.</li>
+      </ul>
+    </section>
+
+    <section id="stack" class="section section-ink">
+      <h2>Стек v1 (бесплатный OSS)</h2>
+      <p>Postgres · FastAPI · Ollama (Qwen на CPU) · Docling/PaddleOCR · Docker на Lenovo.</p>
+      <p class="muted">Без ABBYY и Yandex Vision. Портфолио-сайт — отдельно; это лендинг продукта.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Казначейство Лайт · open source каркас · <a href="https://github.com/puholet-sketch/kaznacheystvo-lite">GitHub</a></p>
+  </footer>
+</body>
+</html>
