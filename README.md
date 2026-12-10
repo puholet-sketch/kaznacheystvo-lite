@@ -3,12 +3,13 @@
 Лайт-казначейство: заявки на оплату, OCR/LLM счетов, платёжные ведомости PDF, справочники.
 
 **Приложение (GitHub Pages):** https://puholet-sketch.github.io/kaznacheystvo-lite/  
-**Публичный API (сейчас):** https://9f69fbdbea9fa4.app.lhr.life — localhost.run с Lenovo (`:3010`)  
+**Публичный API (сейчас):** https://7c9288665423f1.app.lhr.life — localhost.run с Lenovo (`:3010`)  
 **CF hostname (цель):** https://api-kazna.vzapare.ru → `:3010` (ingress+DNS готовы; connector пока 0 conns / 1033)  
 **Репозиторий:** https://github.com/puholet-sketch/kaznacheystvo-lite  
 **БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)
 
-> **LHR:** URL вида `*.app.lhr.life` **ротируется** при рестарте туннеля. Актуальный — в `docs/api-config.json` (`apiBase`) и `~/.config/kaznacheystvo-lite/public_api_url` на Lenovo. После смены URL: `pwsh deploy/build-pages.ps1` → commit/push `docs/`.
+> **LHR:** URL вида `*.app.lhr.life` **ротируется** при рестарте туннеля. Актуальный — в `docs/api-config.json` (`apiBase`) и `~/.config/kaznacheystvo-lite/public_api_url` на Lenovo. Watchdog на Lenovo: `deploy/install-kazna-lhr-watchdog.sh` (рестарт LHR + опц. publish `api-config.json` при наличии `GITHUB_TOKEN`).  
+> **Надёжный LAN:** http://192.168.1.39:3011 (UI) / http://192.168.1.39:3010 (API) — не зависит от LHR/Pages. После ручной смены URL без токена: `pwsh deploy/build-pages.ps1` → commit/push `docs/`.
 
 ## Что умеет
 
@@ -46,7 +47,7 @@
 **Публично:**
 
 - **UI:** https://puholet-sketch.github.io/kaznacheystvo-lite/
-- **API:** https://5b8c850fee8e6d.app.lhr.life (см. `docs/api-config.json`; LHR URL ротируется). CORS `*`. OCR только через API (`:3020` не публикуется).
+- **API:** https://7c9288665423f1.app.lhr.life (см. `docs/api-config.json`; LHR URL ротируется). CORS `*`. OCR только через API (`:3020` не публикуется).
 
 Пересборка Pages: `pwsh deploy/build-pages.ps1` или вручную  
 `VITE_BASE=/kaznacheystvo-lite/ VITE_API_BASE=https://… npm run build` → копировать `ui/dist` в `docs/` (+ `404.html`).  
