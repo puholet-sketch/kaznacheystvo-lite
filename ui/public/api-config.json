@@ -1,5 +1,5 @@
 ﻿{
-    "note":  "apiBase from Lenovo LHR; preferredApiBase is CF tunnel hostname.",
-    "apiBase":  "https://2335b732f94808.app.lhr.life",
-    "preferredApiBase":  "https://api-kazna.vzapare.ru"
+  "note": "apiBase from Lenovo LHR; preferredApiBase is CF tunnel hostname.",
+  "apiBase": "https://9f69fbdbea9fa4.app.lhr.life",
+  "preferredApiBase": "https://api-kazna.vzapare.ru"
 }

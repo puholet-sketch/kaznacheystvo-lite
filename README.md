@@ -3,7 +3,7 @@
 Лайт-казначейство: заявки на оплату, OCR/LLM счетов, платёжные ведомости PDF, справочники.
 
 **Приложение (GitHub Pages):** https://puholet-sketch.github.io/kaznacheystvo-lite/  
-**Публичный API (сейчас):** https://2335b732f94808.app.lhr.life — localhost.run с Lenovo (`:3010`)  
+**Публичный API (сейчас):** https://9f69fbdbea9fa4.app.lhr.life — localhost.run с Lenovo (`:3010`)  
 **CF hostname (цель):** https://api-kazna.vzapare.ru → `:3010` (ingress+DNS готовы; connector пока 0 conns / 1033)  
 **Репозиторий:** https://github.com/puholet-sketch/kaznacheystvo-lite  
 **БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)
@@ -46,7 +46,7 @@
 **Публично:**
 
 - **UI:** https://puholet-sketch.github.io/kaznacheystvo-lite/
-- **API:** https://2335b732f94808.app.lhr.life (см. `docs/api-config.json`). CORS `*`. OCR только через API (`:3020` не публикуется).
+- **API:** https://9f69fbdbea9fa4.app.lhr.life (см. `docs/api-config.json`). CORS `*`. OCR только через API (`:3020` не публикуется).
 
 Пересборка Pages: `pwsh deploy/build-pages.ps1` или вручную  
 `VITE_BASE=/kaznacheystvo-lite/ VITE_API_BASE=https://… npm run build` → копировать `ui/dist` в `docs/` (+ `404.html`).  
