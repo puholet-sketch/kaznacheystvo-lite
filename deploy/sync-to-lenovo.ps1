@@ -32,7 +32,7 @@ try {
   if (-not (Get-Command tar -ErrorAction SilentlyContinue)) {
     throw "tar not found"
   }
-  & tar -czf $tmp --exclude=.git --exclude=__pycache__ --exclude=.env --exclude=data/uploads .
+  & tar -czf $tmp --exclude=.git --exclude=__pycache__ --exclude=.env --exclude=data/uploads --exclude=ui/node_modules --exclude=ui/dist --exclude=.ai .
   & scp @sshOpts $tmp "${User}@${HostName}:~/kazna-lite-sync.tgz"
   & ssh @sshOpts "$User@$HostName" "mkdir -p ~/$RemoteDir && tar -xzf ~/kazna-lite-sync.tgz -C ~/$RemoteDir && rm -f ~/kazna-lite-sync.tgz && if [ ! -f ~/$RemoteDir/.env ]; then cp ~/$RemoteDir/.env.example ~/$RemoteDir/.env; fi && echo SYNC_OK"
 } finally {

@@ -7,9 +7,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://kazna:kazna_change_me@postgres:5432/kaznacheystvo"
     ollama_base_url: str = "http://ollama:11434"
     ollama_model: str = "qwen2.5:3b"
+    ocr_base_url: str = "http://ocr:3020"
+    ocr_timeout_sec: float = 180.0
     upload_dir: str = "/data/uploads"
     app_name: str = "kaznacheystvo-lite"
-    build_stamp: str = "2026-12-10 · v1-scaffold"
+    build_stamp: str = "2026-12-10 · v1-ocr-ui"
 
 
 settings = Settings()

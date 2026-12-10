@@ -33,6 +33,25 @@ services:
       - kazna_ollama_data:/root/.ollama
     # Без NVIDIA — CPU. Не добавлять deploy.resources GPU.
 
+  ocr:
+    build:
+      context: ./ocr
+      dockerfile: Dockerfile
+    container_name: kazna-ocr
+    restart: unless-stopped
+    environment:
+      OCR_LANG: ru
+    ports:
+      - "127.0.0.1:${OCR_HOST_PORT:-3020}:3020"
+    volumes:
+      - kazna_uploads:/data/uploads:ro
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:3020/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+
   api:
     build:
       context: ./api
@@ -45,6 +64,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://kazna:kazna_change_me@postgres:5432/kaznacheystvo}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OCR_BASE_URL: ${OCR_BASE_URL:-http://ocr:3020}
       UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
     ports:
       - "0.0.0.0:${API_HOST_PORT:-3010}:3010"
@@ -55,12 +75,27 @@ services:
         condition: service_healthy
       ollama:
         condition: service_started
+      ocr:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://127.0.0.1:3010/health"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-}
+    container_name: kazna-ui
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:${UI_HOST_PORT:-3011}:80"
+    depends_on:
+      - api
 
 volumes:
   kazna_pg_data:

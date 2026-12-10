@@ -18,4 +18,6 @@ data/uploads/*
 .python-version
 dist/
 build/
+ui/node_modules/
+ui/dist/
 *.egg-info/

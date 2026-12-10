@@ -1,17 +1,15 @@
 {
-  "status": "v1_running",
-  "goal": "v1: upload→OCR/LLM stub→заявки Postgres на Lenovo",
-  "next": "подключить Docling/PaddleOCR вместо stub; CRUD заявок UI",
-  "blockers": [
-    "нет GPU — только CPU LLM после OCR",
-    "полный UI/ведомость ещё не в скоупе каркаса"
-  ],
+  "v": 4,
+  "updated": "2026-12-10",
+  "status": "v1_live",
+  "goal": "v1: OCR+LLM+UI+заявки на Lenovo",
+  "next": "ведомость PDF / справочники орг; опц. вернуть Paddle на совместимом CPU",
+  "blockers": [],
   "hot_files": [
     "docker-compose.yml",
-    "api/app/main.py",
+    "ocr/app/engine.py",
     "api/app/pipeline/extract.py",
-    "README.md",
-    "docs/index.html"
-  ],
-  "updated": "2026-12-10"
+    "ui/src/App.tsx",
+    "README.md"
+  ]
 }
