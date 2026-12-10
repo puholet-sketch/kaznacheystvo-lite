@@ -1,15 +1,15 @@
 {
   "v": 4,
   "updated": "2026-12-10",
-  "status": "v1_live",
-  "goal": "v1: OCR+LLM+UI+заявки на Lenovo",
-  "next": "ведомость PDF / справочники орг; опц. вернуть Paddle на совместимом CPU",
+  "status": "bt_full_shipped",
+  "goal": "Полное покрытие БТ: заявки, ведомости PDF, справочники, шапка счетов",
+  "next": "smoke на Lenovo + правки по тестам пользователя",
   "blockers": [],
   "hot_files": [
-    "docker-compose.yml",
-    "ocr/app/engine.py",
-    "api/app/pipeline/extract.py",
+    "api/app/main.py",
     "ui/src/App.tsx",
-    "README.md"
+    "docs/BT_STATUS.md",
+    "api/app/pdf_sheet.py",
+    "api/sql/002_bt_full.sql"
   ]
 }

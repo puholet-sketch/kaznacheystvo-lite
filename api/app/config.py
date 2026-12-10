@@ -10,8 +10,11 @@ class Settings(BaseSettings):
     ocr_base_url: str = "http://ocr:3020"
     ocr_timeout_sec: float = 180.0
     upload_dir: str = "/data/uploads"
+    sheets_dir: str = "/data/uploads/sheets"
     app_name: str = "kaznacheystvo-lite"
-    build_stamp: str = "2026-12-10 · v1-ocr-ui"
+    build_stamp: str = "2026-12-10 · bt-full"
+    # Если задан — все /api/* требуют заголовок X-Access-Token (LAN без токена)
+    access_token: str = ""
 
 
 settings = Settings()
