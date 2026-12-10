@@ -3,10 +3,12 @@
 Лайт-казначейство: заявки на оплату, OCR/LLM счетов, платёжные ведомости PDF, справочники.
 
 **Приложение (GitHub Pages):** https://puholet-sketch.github.io/kaznacheystvo-lite/  
-**Публичный API:** `docs/api-config.json` → `apiBase` (сейчас localhost.run с Lenovo)  
-**CF hostname (готов):** https://api-kazna.vzapare.ru → `:3010` (ingress+DNS; connector на Lenovo часто даёт 1033)  
+**Публичный API (сейчас):** https://2335b732f94808.app.lhr.life — localhost.run с Lenovo (`:3010`)  
+**CF hostname (цель):** https://api-kazna.vzapare.ru → `:3010` (ingress+DNS готовы; connector пока 0 conns / 1033)  
 **Репозиторий:** https://github.com/puholet-sketch/kaznacheystvo-lite  
 **БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)
+
+> **LHR:** URL вида `*.app.lhr.life` **ротируется** при рестарте туннеля. Актуальный — в `docs/api-config.json` (`apiBase`) и `~/.config/kaznacheystvo-lite/public_api_url` на Lenovo. После смены URL: `pwsh deploy/build-pages.ps1` → commit/push `docs/`.
 
 ## Что умеет
 
@@ -44,9 +46,11 @@
 **Публично:**
 
 - **UI:** https://puholet-sketch.github.io/kaznacheystvo-lite/
-- **API:** URL в `docs/api-config.json` (`apiBase`). CORS открыт. OCR только через API.
+- **API:** https://2335b732f94808.app.lhr.life (см. `docs/api-config.json`). CORS `*`. OCR только через API (`:3020` не публикуется).
 
-Пересборка Pages: `pwsh deploy/build-pages.ps1` (синк live URL с Lenovo).
+Пересборка Pages: `pwsh deploy/build-pages.ps1` или вручную  
+`VITE_BASE=/kaznacheystvo-lite/ VITE_API_BASE=https://… npm run build` → копировать `ui/dist` в `docs/` (+ `404.html`).  
+Когда CF connector станет healthy — переключить `VITE_API_BASE` / `apiBase` на `https://api-kazna.vzapare.ru`.
 
 **LAN (Lenovo):**
 
