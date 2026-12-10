@@ -40,7 +40,9 @@ $keep = @("v1-scope.md", "BT_STATUS.md")
 $preserved = @{}
 foreach ($name in $keep) {
   $p = Join-Path $docs $name
-  if (Test-Path $p) { $preserved[$name] = Get-Content -Raw $p }
+  if (Test-Path $p) {
+    $preserved[$name] = [System.IO.File]::ReadAllText($p, [System.Text.UTF8Encoding]::new($false))
+  }
 }
 
 New-Item -ItemType Directory -Force -Path $docs | Out-Null
@@ -48,8 +50,9 @@ Get-ChildItem $docs -Force | Where-Object { $_.Name -notin $keep } | Remove-Item
 Copy-Item -Path (Join-Path $dist "*") -Destination $docs -Recurse -Force
 Copy-Item (Join-Path $docs "index.html") (Join-Path $docs "404.html") -Force
 
+$utf8 = [System.Text.UTF8Encoding]::new($false)
 foreach ($k in $preserved.Keys) {
-  Set-Content -Path (Join-Path $docs $k) -Value $preserved[$k] -Encoding utf8
+  [System.IO.File]::WriteAllText((Join-Path $docs $k), $preserved[$k], $utf8)
 }
 
 Write-Host "Built Pages assets into $docs"

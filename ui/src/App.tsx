@@ -8,6 +8,7 @@ import {
   FIELD_LABELS,
   Fields,
   Health,
+  Job,
   JobResult,
   Org,
   PaymentRequest,
@@ -23,6 +24,9 @@ import {
 
 type Page = "requests" | "sheets" | "settings" | "review";
 type SettingsTab = "orgs" | "accounts" | "counterparties" | "articles" | "access";
+
+const ACCEPT_FILES = ".pdf,image/*,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp";
+const ACTIVE_JOB = new Set(["uploaded", "queued", "processing", "needs_hitl", "done", "error"]);
 
 const emptyFields = (): Fields => Object.fromEntries(EDITABLE_KEYS.map((k) => [k, ""]));
 
@@ -75,6 +79,11 @@ export default function App() {
   const [result, setResult] = useState<JobResult | null>(null);
   const [fields, setFields] = useState<Fields>(emptyFields());
   const [drag, setDrag] = useState(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [reviewQueue, setReviewQueue] = useState<Job[]>([]);
+  const [reviewIndex, setReviewIndex] = useState(0);
+  const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [tokenDraft, setTokenDraft] = useState(getAccessToken());
   const [selectedSheet, setSelectedSheet] = useState<Sheet | null>(null);
 
@@ -126,11 +135,28 @@ export default function App() {
     }
   }, []);
 
+  const refreshJobs = useCallback(async () => {
+    try {
+      const list = await api.listJobs({ limit: 80, include_result: true });
+      setJobs(list.items);
+      const queue = list.items.filter(
+        (j) => j.status === "needs_hitl" || (j.status === "done" && j.hitl_required)
+      );
+      setReviewQueue(queue);
+    } catch {
+      /* jobs optional while API boots */
+    }
+  }, []);
+
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => void refresh(), 30000);
+    void refreshJobs();
+    const t = setInterval(() => {
+      void refresh();
+      void refreshJobs();
+    }, 8000);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, refreshJobs]);
 
   useEffect(() => {
     if (page === "sheets") void refreshSheets();
@@ -141,16 +167,46 @@ export default function App() {
     return accounts.filter((a) => a.organization_id === form.organization_id);
   }, [accounts, form.organization_id]);
 
-  const onFile = async (file: File | null) => {
-    if (!file) return;
+  const openJobReview = useCallback(async (id: string, queue?: Job[]) => {
     setError(null);
     setLoading(true);
     try {
-      const res = await api.upload(file);
-      setJobId(res.job_id);
-      setResult(res.result);
-      setFields({ ...emptyFields(), ...(res.result?.fields || {}) });
+      const job = await api.getJob(id);
+      setJobId(job.id);
+      setResult(job.result || null);
+      setFields({ ...emptyFields(), ...(job.result?.fields || {}) });
+      if (queue) {
+        const idx = queue.findIndex((j) => j.id === id);
+        setReviewIndex(idx >= 0 ? idx : 0);
+      }
       setPage("review");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const onFiles = async (fileList: FileList | File[] | null) => {
+    if (!fileList) return;
+    const files = Array.from(fileList).filter((f) => f.size > 0);
+    if (!files.length) return;
+    setError(null);
+    setUploadNote(null);
+    setLoading(true);
+    const orgId = orgFilter !== "all" ? orgFilter : undefined;
+    try {
+      if (files.length === 1) {
+        const res = await api.upload(files[0], orgId);
+        setUploadNote(`Загружено: ${files[0].name} → заявка #${res.request_number ?? "…"} (HITL)`);
+      } else {
+        const res = await api.uploadBatch(files, orgId);
+        setUploadNote(
+          `Пакет: ${res.count} файл(ов) в очереди (uploaded → processing → needs_review)`
+        );
+      }
+      await Promise.all([refresh(), refreshJobs()]);
+      setPage("requests");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -186,7 +242,7 @@ export default function App() {
     try {
       const payload = {
         ...form,
-        amount: form.amount === "" || form.amount == null ? null : Number(form.amount),
+        amount: form.amount == null ? null : Number(form.amount),
         organization_id: form.organization_id || null,
         cost_article_id: form.cost_article_id || null,
         pay_from_account_id: form.pay_from_account_id || null,
@@ -243,23 +299,109 @@ export default function App() {
     }
   };
 
+  const advanceReview = async (fromId: string) => {
+    await refreshJobs();
+    const list = await api.listJobs({ limit: 80, include_result: true });
+    const queue = list.items.filter(
+      (j) => j.status === "needs_hitl" || (j.status === "done" && j.hitl_required)
+    );
+    setReviewQueue(queue);
+    const next = queue.find((j) => j.id !== fromId) || queue[0];
+    if (next) {
+      await openJobReview(next.id, queue);
+    } else {
+      setJobId(null);
+      setResult(null);
+      setPage("requests");
+    }
+    await refresh();
+  };
+
   const onConfirmOcr = async () => {
     if (!jobId) return;
     setLoading(true);
     setError(null);
     try {
+      const cur = jobId;
       await api.confirmJob(
         jobId,
         fields,
         "UI",
         orgFilter !== "all" ? orgFilter : orgs[0]?.id
       );
-      setJobId(null);
-      setResult(null);
-      setPage("requests");
-      await refresh();
+      await advanceReview(cur);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onRejectOcr = async () => {
+    if (!jobId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const cur = jobId;
+      await api.rejectJob(jobId);
+      await advanceReview(cur);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const goReviewNav = async (delta: number) => {
+    if (!reviewQueue.length) return;
+    const nextIdx = Math.max(0, Math.min(reviewQueue.length - 1, reviewIndex + delta));
+    setReviewIndex(nextIdx);
+    await openJobReview(reviewQueue[nextIdx].id, reviewQueue);
+  };
+
+  const toggleJobSelect = (id: string) => {
+    setSelectedJobIds((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  };
+
+  const bulkConfirmSafe = async () => {
+    const ids = [...selectedJobIds];
+    if (!ids.length) return;
+    setLoading(true);
+    try {
+      const res = await api.bulkConfirmJobs(
+        ids,
+        orgFilter !== "all" ? orgFilter : orgs[0]?.id,
+        true
+      );
+      setUploadNote(
+        `Пакетно подтверждено: ${res.count}` +
+          (res.skipped.length ? `, пропущено: ${res.skipped.length} (нужна ручная проверка)` : "")
+      );
+      setSelectedJobIds(new Set());
+      await Promise.all([refresh(), refreshJobs()]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const bulkRejectSelected = async () => {
+    const ids = [...selectedJobIds];
+    if (!ids.length) return;
+    setLoading(true);
+    try {
+      const res = await api.bulkRejectJobs(ids);
+      setUploadNote(`Пакетно отклонено: ${res.count}`);
+      setSelectedJobIds(new Set());
+      await Promise.all([refresh(), refreshJobs()]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
@@ -367,54 +509,75 @@ export default function App() {
           </p>
         )}
 
-        {page === "review" && result && (
+        {page === "review" && (
           <section className="panel">
-            <h2>Проверка распознавания</h2>
-            <div className="meta-row">
-              <span className={`chip ${result.confidence?.needs_hitl ? "warn" : "ok"}`}>
-                уверенность {Math.round((result.confidence?.score || 0) * 100)}%
-              </span>
-              <span className="chip accent">{result.mode || "pipeline"}</span>
-            </div>
-            <div className="grid-fields">
-              {EDITABLE_KEYS.map((key) => (
-                <div className={`field ${checks[key] === false ? "bad" : ""}`} key={key}>
-                  <label htmlFor={key}>{FIELD_LABELS[key] || key}</label>
-                  {key === "subject" ? (
-                    <textarea
-                      id={key}
-                      rows={2}
-                      value={String(fields[key] ?? "")}
-                      onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
-                    />
-                  ) : (
-                    <input
-                      id={key}
-                      value={String(fields[key] ?? "")}
-                      onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
-                    />
-                  )}
+            <div className="review-head">
+              <h2>Проверка распознавания (HITL)</h2>
+              {reviewQueue.length > 0 && (
+                <div className="review-nav">
+                  <button
+                    className="btn btn-ghost"
+                    disabled={loading || reviewIndex <= 0}
+                    onClick={() => void goReviewNav(-1)}
+                  >
+                    ← Пред
+                  </button>
+                  <span className="muted">
+                    {reviewIndex + 1} / {reviewQueue.length}
+                  </span>
+                  <button
+                    className="btn btn-ghost"
+                    disabled={loading || reviewIndex >= reviewQueue.length - 1}
+                    onClick={() => void goReviewNav(1)}
+                  >
+                    След →
+                  </button>
                 </div>
-              ))}
+              )}
             </div>
-            {result.ocr_text_preview && <div className="ocr-box">{result.ocr_text_preview}</div>}
+            {!result && (
+              <p className="muted">Ожидание результата OCR/LLM… обновится автоматически.</p>
+            )}
+            {result && (
+              <>
+                <div className="meta-row">
+                  <span className={`chip ${result.confidence?.needs_hitl ? "warn" : "ok"}`}>
+                    уверенность {Math.round((result.confidence?.score || 0) * 100)}%
+                    {result.confidence?.needs_hitl ? " · нужна проверка" : " · можно утвердить"}
+                  </span>
+                  <span className="chip accent">{result.mode || "pipeline"}</span>
+                  {jobId && <span className="chip">job {jobId.slice(0, 8)}</span>}
+                </div>
+                <div className="grid-fields">
+                  {EDITABLE_KEYS.map((key) => (
+                    <div className={`field ${checks[key] === false ? "bad" : ""}`} key={key}>
+                      <label htmlFor={key}>{FIELD_LABELS[key] || key}</label>
+                      {key === "subject" ? (
+                        <textarea
+                          id={key}
+                          rows={2}
+                          value={String(fields[key] ?? "")}
+                          onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
+                        />
+                      ) : (
+                        <input
+                          id={key}
+                          value={String(fields[key] ?? "")}
+                          onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {result.ocr_text_preview && <div className="ocr-box">{result.ocr_text_preview}</div>}
+              </>
+            )}
             <div className="actions">
-              <button className="btn btn-primary" disabled={loading} onClick={() => void onConfirmOcr()}>
-                Подтвердить и создать заявку
+              <button className="btn btn-primary" disabled={loading || !result} onClick={() => void onConfirmOcr()}>
+                Подтвердить → след.
               </button>
-              <button
-                className="btn btn-danger"
-                disabled={loading}
-                onClick={() =>
-                  void (async () => {
-                    if (!jobId) return;
-                    await api.rejectJob(jobId);
-                    setPage("requests");
-                    setJobId(null);
-                  })()
-                }
-              >
-                Отклонить
+              <button className="btn btn-danger" disabled={loading || !jobId} onClick={() => void onRejectOcr()}>
+                Отклонить → след.
               </button>
               <button className="btn btn-ghost" onClick={() => setPage("requests")}>
                 К заявкам
@@ -444,19 +607,31 @@ export default function App() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setDrag(false);
-                  void onFile(e.dataTransfer.files?.[0] || null);
+                  void onFiles(e.dataTransfer.files);
                 }}
                 onClick={() => document.getElementById("file-input")?.click()}
               >
-                <strong>{loading ? "Распознаём…" : "Загрузить PDF / скан → автозаполнение"}</strong>
+                <strong>
+                  {loading
+                    ? "Ставим в очередь…"
+                    : "PDF / сканы: несколько файлов или drag-and-drop"}
+                </strong>
+                <span className="muted tiny">
+                  Сразу создаются заявки (needs_review / HITL), OCR+LLM идут в фоне
+                </span>
                 <input
                   id="file-input"
                   type="file"
-                  accept=".pdf,image/*"
+                  accept={ACCEPT_FILES}
+                  multiple
                   hidden
-                  onChange={(e) => void onFile(e.target.files?.[0] || null)}
+                  onChange={(e) => {
+                    void onFiles(e.target.files);
+                    e.target.value = "";
+                  }}
                 />
               </div>
+              {uploadNote && <p className="upload-note">{uploadNote}</p>}
               <div className="filters">
                 <input
                   placeholder="Поиск"
@@ -506,6 +681,105 @@ export default function App() {
                 </label>
               </div>
             </section>
+
+            {jobs.some((j) => ACTIVE_JOB.has(j.status)) && (
+              <section className="panel">
+                <div className="review-head">
+                  <h2>Очередь распознавания</h2>
+                  <div className="actions tight">
+                    <button
+                      className="btn btn-primary"
+                      disabled={loading || selectedJobIds.size === 0}
+                      onClick={() => void bulkConfirmSafe()}
+                      title="Только high-confidence без needs_hitl"
+                    >
+                      Пакетно подтвердить (safe)
+                    </button>
+                    <button
+                      className="btn btn-danger"
+                      disabled={loading || selectedJobIds.size === 0}
+                      onClick={() => void bulkRejectSelected()}
+                    >
+                      Пакетно отклонить
+                    </button>
+                    {reviewQueue.length > 0 && (
+                      <button
+                        className="btn btn-accent"
+                        onClick={() => void openJobReview(reviewQueue[0].id, reviewQueue)}
+                      >
+                        HITL очередь ({reviewQueue.length})
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="table-wrap">
+                  <table className="jobs">
+                    <thead>
+                      <tr>
+                        <th />
+                        <th>Файл</th>
+                        <th>Статус</th>
+                        <th>Увер.</th>
+                        <th>HITL</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {jobs
+                        .filter((j) => ACTIVE_JOB.has(j.status))
+                        .slice(0, 25)
+                        .map((j) => (
+                          <tr key={j.id}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                checked={selectedJobIds.has(j.id)}
+                                onChange={() => toggleJobSelect(j.id)}
+                                disabled={["uploaded", "processing", "queued"].includes(j.status)}
+                              />
+                            </td>
+                            <td>
+                              <div>{j.filename}</div>
+                              <div className="muted tiny">{j.id.slice(0, 8)}</div>
+                            </td>
+                            <td>
+                              <span
+                                className={`chip ${
+                                  j.status === "error"
+                                    ? "bad"
+                                    : j.status === "needs_hitl" || j.status === "processing" || j.status === "uploaded"
+                                      ? "warn"
+                                      : "ok"
+                                }`}
+                              >
+                                {statusLabel(j.status)}
+                              </span>
+                            </td>
+                            <td>
+                              {j.confidence_score != null
+                                ? `${Math.round(j.confidence_score * 100)}%`
+                                : j.result?.confidence?.score != null
+                                  ? `${Math.round(j.result.confidence.score * 100)}%`
+                                  : "—"}
+                            </td>
+                            <td>{j.hitl_required || j.status === "needs_hitl" ? "да" : "нет"}</td>
+                            <td>
+                              {(j.status === "needs_hitl" || j.status === "done" || j.status === "error") && (
+                                <button
+                                  className="linkish"
+                                  onClick={() => void openJobReview(j.id, reviewQueue)}
+                                >
+                                  Открыть
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
 
             <section className="panel">
               <h2>Заявки</h2>
@@ -901,15 +1175,17 @@ export default function App() {
                 style={{ marginTop: "0.75rem" }}
                 onClick={() => document.getElementById("modal-file")?.click()}
               >
-                <strong>Или закинуть PDF сюда для OCR</strong>
+                <strong>Или закинуть PDF/сканы сюда (можно несколько)</strong>
                 <input
                   id="modal-file"
                   type="file"
-                  accept=".pdf,image/*"
+                  accept={ACCEPT_FILES}
+                  multiple
                   hidden
                   onChange={(e) => {
                     setModal(null);
-                    void onFile(e.target.files?.[0] || null);
+                    void onFiles(e.target.files);
+                    e.target.value = "";
                   }}
                 />
               </div>

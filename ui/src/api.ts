@@ -85,6 +85,20 @@ export type Job = {
   result?: JobResult | null;
   error?: string | null;
   payment_request_id?: string | null;
+  hitl_required?: boolean;
+  confidence_score?: number | null;
+  created_at?: string | null;
+  finished_at?: string | null;
+};
+
+export type UploadMeta = {
+  job_id: string;
+  status: string;
+  request_id?: string;
+  request_number?: number;
+  hitl_required?: boolean;
+  filename?: string;
+  result?: JobResult | null;
 };
 
 export type Org = {
@@ -315,11 +329,27 @@ export const api = {
     }),
   sheetPdfUrl: (id: string) => `${API_BASE}/api/v1/sheets/${id}/pdf`,
   getJob: (id: string) => req<Job>(`/api/v1/jobs/${id}`),
-  upload: async (file: File) => {
+  listJobs: (opts: { limit?: number; status?: string; hitl_only?: boolean; include_result?: boolean } = {}) =>
+    req<{ items: Job[] }>(
+      `/api/v1/jobs${qs({
+        limit: opts.limit ?? 50,
+        status: opts.status,
+        hitl_only: opts.hitl_only,
+        include_result: opts.include_result,
+      })}`
+    ),
+  upload: async (file: File, organization_id?: string) => {
     const fd = new FormData();
     fd.append("file", file);
-    return req<{ job_id: string; status: string; result: JobResult }>(
-      "/api/v1/documents/upload",
+    const q = organization_id ? `?organization_id=${encodeURIComponent(organization_id)}` : "";
+    return req<UploadMeta>(`/api/v1/documents/upload${q}`, { method: "POST", body: fd });
+  },
+  uploadBatch: async (files: File[], organization_id?: string) => {
+    const fd = new FormData();
+    files.forEach((f) => fd.append("files", f));
+    const q = organization_id ? `?organization_id=${encodeURIComponent(organization_id)}` : "";
+    return req<{ count: number; items: UploadMeta[]; status: string }>(
+      `/api/v1/documents/upload-batch${q}`,
       { method: "POST", body: fd }
     );
   },
@@ -344,6 +374,26 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: reason || "отклонено в UI" }),
+    }),
+  bulkConfirmJobs: (jobIds: string[], organization_id?: string, onlyHigh = true) =>
+    req<{ confirmed: string[]; skipped: { job_id: string; reason: string }[]; count: number }>(
+      "/api/v1/jobs/bulk-confirm",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          job_ids: jobIds,
+          organization_id,
+          only_high_confidence: onlyHigh,
+          applicant: "UI",
+        }),
+      }
+    ),
+  bulkRejectJobs: (jobIds: string[], reason?: string) =>
+    req<{ rejected: string[]; count: number }>("/api/v1/jobs/bulk-reject", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job_ids: jobIds, reason: reason || "пакетное отклонение" }),
     }),
 };
 
@@ -391,6 +441,7 @@ export function statusLabel(s: string): string {
     done: "Готово",
     confirmed: "Подтверждено",
     processing: "Обработка",
+    uploaded: "Загружено",
     queued: "В очереди",
     error: "Ошибка",
   };

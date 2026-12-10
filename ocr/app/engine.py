@@ -15,6 +15,10 @@ from app.preprocess import enhance_for_ocr, pil_to_bgr
 log = logging.getLogger("kazna.ocr")
 
 TESS_LANG = "rus+eng"
+# ~216 dpi (Matrix 3.0) — баланс качество/CPU на Lenovo
+PDF_RENDER_SCALE = 3.0
+# Порог: если pdfplumber дал достаточно алфавитного текста — не гоняем Tesseract
+DIGITAL_TEXT_MIN_CHARS = 60
 
 
 def _digital_pdf_text(path: Path) -> str:
@@ -27,13 +31,20 @@ def _digital_pdf_text(path: Path) -> str:
     return "\n\n".join(chunks).strip()
 
 
+def _alpha_ratio(text: str) -> float:
+    if not text:
+        return 0.0
+    alpha = sum(1 for ch in text if ch.isalpha())
+    return alpha / max(len(text), 1)
+
+
 def _pdf_to_images(path: Path, max_pages: int = 4) -> list[Image.Image]:
     doc = fitz.open(path)
     images: list[Image.Image] = []
     for i, page in enumerate(doc):
         if i >= max_pages:
             break
-        mat = fitz.Matrix(2.0, 2.0)  # ~144 dpi
+        mat = fitz.Matrix(PDF_RENDER_SCALE, PDF_RENDER_SCALE)
         pix = page.get_pixmap(matrix=mat, alpha=False)
         img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
         images.append(img)
@@ -47,6 +58,7 @@ def _ocr_image(img: Image.Image) -> str:
     bgr = enhance_for_ocr(pil_to_bgr(img))
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     pil = Image.fromarray(rgb)
+    # PSM 6 — блок текста; для счетов обычно лучше, чем 3/4
     text = pytesseract.image_to_string(pil, lang=TESS_LANG, config="--oem 1 --psm 6")
     return (text or "").strip()
 
@@ -59,7 +71,12 @@ def extract_text(file_path: str) -> dict:
 
     if suffix == ".pdf":
         digital = _digital_pdf_text(path)
-        if len(digital) >= 80 and any(ch.isalpha() for ch in digital):
+        # Предпочитаем цифровой текст: достаточно символов + заметная доля букв
+        if (
+            len(digital) >= DIGITAL_TEXT_MIN_CHARS
+            and _alpha_ratio(digital) >= 0.08
+            and any(ch.isalpha() for ch in digital)
+        ):
             text = digital
             mode = "pdf_text"
         else:
@@ -68,7 +85,8 @@ def extract_text(file_path: str) -> dict:
                 parts.append(_ocr_image(img))
             text = "\n\n".join(p for p in parts if p).strip()
             mode = "pdf_tesseract"
-            if not text and digital:
+            # Если OCR пустой, а pdfplumber хоть что-то дал — fallback
+            if len(text) < 40 and digital:
                 text = digital
                 mode = "pdf_text_fallback"
     elif suffix in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}:
@@ -100,6 +118,8 @@ def engine_ready() -> dict:
             "version": str(ver),
             "langs": langs,
             "has_rus": "rus" in langs,
+            "preprocess": "deskew+clahe+sharpen",
+            "pdf_render_scale": PDF_RENDER_SCALE,
         }
     except Exception as exc:
         return {"tesseract": False, "error": str(exc)}

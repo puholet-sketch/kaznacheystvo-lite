@@ -1,17 +1,17 @@
 {
   "v": 4,
   "updated": "2026-12-10",
-  "status": "pages_public",
-  "goal": "Public Pages UI + HTTPS API",
-  "next": "stabilize CF api-kazna.vzapare.ru connector; switch api-config from LHR",
+  "status": "batch_ocr_live",
+  "goal": "Batch OCR/HITL + accuracy on Lenovo",
+  "next": "when CF connector healthy, switch apiBase to https://api-kazna.vzapare.ru",
   "blockers": [
-    "CF tunnel connector flaky from Lenovo (1033 / control stream deadline)"
+    "CF named tunnel 0 connections / 1033 from this network"
   ],
   "hot_files": [
-    "docs/api-config.json",
-    "deploy/build-pages.ps1",
-    "ui/src/api.ts",
-    "ui/vite.config.ts",
-    "README.md"
+    "api/app/main.py",
+    "api/app/pipeline/extract.py",
+    "ocr/app/preprocess.py",
+    "ui/src/App.tsx",
+    "docs/BT_STATUS.md"
   ]
 }

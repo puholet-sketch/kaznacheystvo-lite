@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     upload_dir: str = "/data/uploads"
     sheets_dir: str = "/data/uploads/sheets"
     app_name: str = "kaznacheystvo-lite"
-    build_stamp: str = "2026-12-10 · bt-full"
+    build_stamp: str = "2026-12-10 · batch-ocr"
     # Если задан — все /api/* требуют заголовок X-Access-Token (LAN без токена)
     access_token: str = ""
 

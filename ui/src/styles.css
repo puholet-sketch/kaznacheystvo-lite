@@ -337,6 +337,40 @@ table.requests th {
   margin-top: 1rem;
 }
 
+.actions.tight {
+  margin-top: 0;
+}
+
+.review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.review-head h2 {
+  margin: 0;
+}
+
+.review-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.upload-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  color: var(--accent-deep, #0a5c5e);
+}
+
+table.jobs td,
+table.jobs th {
+  font-size: 0.88rem;
+}
+
 .grid-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -404,6 +438,12 @@ table.requests th {
   background: var(--warn-soft);
   border-color: #efd59a;
   color: var(--warn);
+}
+
+.chip.bad {
+  border-color: #e7c4be;
+  background: #fff5f3;
+  color: var(--danger);
 }
 
 .chip.ok {

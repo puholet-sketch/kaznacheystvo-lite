@@ -1,3 +1,7 @@
+"""Нормализация и валидация реквизитов РФ (ИНН, БИК, р/с, сумма)."""
+
+from __future__ import annotations
+
 import re
 from decimal import Decimal, InvalidOperation
 
@@ -8,14 +12,31 @@ def _digits(value: str | None) -> str:
     return re.sub(r"\D", "", str(value))
 
 
+def inn_checksum_ok(inn: str | None) -> bool:
+    """Контрольная сумма ИНН юрлица (10) / физлица/ИП (12)."""
+    digits = _digits(inn)
+    if len(digits) == 10:
+        coeffs = (2, 4, 10, 3, 5, 9, 4, 6, 8)
+        s = sum(int(digits[i]) * coeffs[i] for i in range(9)) % 11 % 10
+        return s == int(digits[9])
+    if len(digits) == 12:
+        c1 = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        c2 = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        n11 = sum(int(digits[i]) * c1[i] for i in range(10)) % 11 % 10
+        n12 = sum(int(digits[i]) * c2[i] for i in range(11)) % 11 % 10
+        return n11 == int(digits[10]) and n12 == int(digits[11])
+    return False
+
+
 def validate_inn(inn: str | None) -> bool:
     digits = _digits(inn)
-    return len(digits) in (10, 12)
+    if len(digits) not in (10, 12):
+        return False
+    return inn_checksum_ok(digits)
 
 
 def validate_kpp(kpp: str | None) -> bool:
     digits = _digits(kpp)
-    # КПП опционален для ИП; если заполнен — 9 цифр
     if not digits:
         return True
     return len(digits) == 9
@@ -23,12 +44,29 @@ def validate_kpp(kpp: str | None) -> bool:
 
 def validate_bic(bic: str | None) -> bool:
     digits = _digits(bic)
+    # БИК РФ: 9 цифр, обычно начинается с 04
     return len(digits) == 9
 
 
-def validate_account(account: str | None) -> bool:
+def account_key_ok(account: str | None, bic: str | None) -> bool:
+    """Ключ р/с по БИК (ЦБ РФ): веса 7,1,3… по (последние 3 БИК + 20 цифр счёта)."""
+    acc = _digits(account)
+    b = _digits(bic)
+    if len(acc) != 20 or len(b) != 9:
+        return False
+    check = b[-3:] + acc
+    weights = (7, 1, 3) * 8  # 24, берём 23
+    s = sum(int(check[i]) * weights[i] for i in range(23))
+    return s % 10 == 0
+
+
+def validate_account(account: str | None, bic: str | None = None) -> bool:
     digits = _digits(account)
-    return len(digits) == 20
+    if len(digits) != 20:
+        return False
+    if bic and _digits(bic):
+        return account_key_ok(digits, bic)
+    return True
 
 
 def validate_amount(amount: str | float | int | None) -> bool:
@@ -71,12 +109,35 @@ def normalize_kpp(kpp: str | None) -> str | None:
     return digits or None
 
 
+# Порог авто-утверждения без HITL (все hard-поля + checksums)
+AUTO_APPROVE_SCORE = 1.0
+
+
 def field_confidence(fields: dict) -> dict:
-    """Обязательные для авто-заявки: ИНН, БИК, р/с, сумма, контрагент/получатель, №."""
+    """
+    Score отражает валидации (длина + checksum ИНН + ключ р/с при наличии БИК).
+    needs_hitl=False только при полном прохождении hard-проверок (auto-approve).
+    """
+    inn = fields.get("inn")
+    bic = fields.get("bic")
+    account = fields.get("account")
+
+    inn_len_ok = len(_digits(inn)) in (10, 12)
+    inn_cs_ok = inn_checksum_ok(inn) if inn_len_ok else False
+    bic_ok = validate_bic(bic)
+    acc_len_ok = len(_digits(account)) == 20
+    acc_key = account_key_ok(account, bic) if acc_len_ok and bic_ok else False
+    # Без БИК ключ не считаем — account «мягко» ок по длине
+    account_ok = acc_key if (acc_len_ok and bic_ok) else acc_len_ok
+
     checks = {
-        "inn": validate_inn(fields.get("inn")),
-        "bic": validate_bic(fields.get("bic")),
-        "account": validate_account(fields.get("account")),
+        "inn": inn_cs_ok,
+        "inn_length": inn_len_ok,
+        "inn_checksum": inn_cs_ok,
+        "bic": bic_ok,
+        "account": account_ok,
+        "account_length": acc_len_ok,
+        "account_key": acc_key if (acc_len_ok and bic_ok) else None,
         "amount": validate_amount(fields.get("amount")),
         "invoice_number": bool(str(fields.get("invoice_number") or "").strip()),
         "payee_name": bool(
@@ -84,13 +145,21 @@ def field_confidence(fields: dict) -> dict:
         ),
         "kpp": validate_kpp(fields.get("kpp")),
     }
-    # КПП мягкий — не блокирует score целиком, но учитывается
+
     hard_keys = ("inn", "bic", "account", "amount", "invoice_number", "payee_name")
-    hard_ok = sum(1 for k in hard_keys if checks[k])
+    hard_ok = sum(1 for k in hard_keys if checks.get(k))
     score = round(hard_ok / len(hard_keys), 2)
-    needs_hitl = hard_ok < len(hard_keys) or score < 1.0
+
+    # Бонус/штраф за checksum: без валидного ИНН не авто-апрувим
+    needs_hitl = hard_ok < len(hard_keys) or score < AUTO_APPROVE_SCORE or not inn_cs_ok
+    # Если БИК+р/с есть, но ключ не сходится — HITL
+    if acc_len_ok and bic_ok and not acc_key:
+        needs_hitl = True
+        score = min(score, 0.83)
+
     return {
         "checks": checks,
         "score": score,
         "needs_hitl": needs_hitl,
+        "auto_approve": not needs_hitl,
     }

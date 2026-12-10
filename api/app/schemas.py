@@ -86,6 +86,18 @@ class HitlReject(BaseModel):
     reason: str | None = None
 
 
+class HitlBulkConfirm(BaseModel):
+    job_ids: list[str]
+    applicant: str | None = "HITL"
+    organization_id: str | None = None
+    only_high_confidence: bool = True
+
+
+class HitlBulkReject(BaseModel):
+    job_ids: list[str]
+    reason: str | None = "пакетное отклонение"
+
+
 class OrganizationIn(BaseModel):
     name: str
     color: str = "#0D7377"

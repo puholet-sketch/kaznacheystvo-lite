@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
@@ -23,6 +24,8 @@ from app.schemas import (
     BankAccountIn,
     BankAccountUpdate,
     CounterpartyIn,
+    HitlBulkConfirm,
+    HitlBulkReject,
     HitlConfirm,
     HitlReject,
     OrganizationIn,
@@ -642,58 +645,303 @@ async def create_article(
     }
 
 
-# ── Documents / OCR ─────────────────────────────────────────────────────────
+# ── Documents / OCR (async batch) ───────────────────────────────────────────
+
+_process_sem = asyncio.Semaphore(2)  # параллельно не больше 2 OCR→LLM на CPU
+
+
+def _job_row(r: dict, *, include_result: bool = True) -> dict:
+    result = r.get("result_json") if include_result else None
+    conf = None
+    hitl_required = True
+    if isinstance(result, dict):
+        conf = result.get("confidence")
+        hitl_required = bool(
+            (conf or {}).get("needs_hitl", True)
+            or result.get("hitl_required", True)
+        )
+    elif r.get("status") in ("uploaded", "queued", "processing"):
+        hitl_required = True
+    return {
+        "id": str(r["id"]),
+        "filename": r["filename"],
+        "status": r["status"],
+        "result": result if include_result else None,
+        "error": r.get("error"),
+        "payment_request_id": str(r["payment_request_id"]) if r.get("payment_request_id") else None,
+        "hitl_required": hitl_required,
+        "confidence_score": (conf or {}).get("score") if isinstance(conf, dict) else None,
+        "created_at": _iso(r.get("created_at")),
+        "finished_at": _iso(r.get("finished_at")),
+    }
+
+
+def _create_uploaded_job(
+    conn,
+    *,
+    job_id: uuid.UUID,
+    filename: str,
+    dest: Path,
+    organization_id: str | None = None,
+) -> dict:
+    """Создаёт job=uploaded + stub-заявку needs_review с флагом HITL."""
+    stub_ocr = {
+        "hitl_required": True,
+        "processing_status": "uploaded",
+        "job_id": str(job_id),
+        "fields": {},
+        "confidence": {"score": 0, "needs_hitl": True, "auto_approve": False},
+    }
+    org_id, org_name = _resolve_org(conn, organization_id, None)
+    req = conn.execute(
+        """
+        INSERT INTO payment_requests (
+          organization_id, organization_name, applicant, subject,
+          invoice_number, invoice_date, amount, status,
+          source_file, attachment_path, ocr_json,
+          approved, is_template, send_to_payment, paid
+        ) VALUES (
+          %s,%s,%s,%s,
+          %s, CURRENT_DATE, NULL, 'needs_review',
+          %s,%s,%s::jsonb,
+          false, false, false, false
+        )
+        RETURNING id, number, status
+        """,
+        (
+            org_id,
+            org_name,
+            "OCR",
+            Path(filename).stem[:120] or "Документ",
+            "-",
+            filename,
+            str(dest),
+            json.dumps(stub_ocr, ensure_ascii=False),
+        ),
+    ).fetchone()
+    conn.execute(
+        """
+        INSERT INTO recognition_jobs
+          (id, filename, stored_path, status, payment_request_id, result_json)
+        VALUES (%s, %s, %s, 'uploaded', %s, %s::jsonb)
+        """,
+        (
+            str(job_id),
+            filename,
+            str(dest),
+            str(req["id"]),
+            json.dumps(stub_ocr, ensure_ascii=False),
+        ),
+    )
+    return {
+        "job_id": str(job_id),
+        "status": "uploaded",
+        "request_id": str(req["id"]),
+        "request_number": req["number"],
+        "hitl_required": True,
+        "filename": filename,
+    }
+
+
+async def _process_recognition_job(job_id: str, file_path: str, request_id: str | None) -> None:
+    """Фоновая OCR→LLM; обновляет job + связанную заявку."""
+    async with _process_sem:
+        with get_conn() as conn:
+            conn.execute(
+                """
+                UPDATE recognition_jobs SET status = 'processing', error = NULL
+                WHERE id = %s
+                """,
+                (job_id,),
+            )
+            if request_id:
+                conn.execute(
+                    """
+                    UPDATE payment_requests
+                    SET ocr_json = COALESCE(ocr_json, '{}'::jsonb)
+                          || %s::jsonb,
+                        updated_at = now()
+                    WHERE id = %s
+                    """,
+                    (
+                        json.dumps(
+                            {"processing_status": "processing", "hitl_required": True},
+                            ensure_ascii=False,
+                        ),
+                        request_id,
+                    ),
+                )
+        try:
+            result = await extract_fields(file_path)
+            conf = result.get("confidence") or {}
+            needs_hitl = bool(conf.get("needs_hitl", True))
+            result["hitl_required"] = needs_hitl
+            job_status = "needs_hitl" if needs_hitl else "done"
+            fields = result.get("fields") or {}
+
+            with get_conn() as conn:
+                conn.execute(
+                    """
+                    UPDATE recognition_jobs
+                    SET status = %s, result_json = %s::jsonb, finished_at = now(), error = NULL
+                    WHERE id = %s
+                    """,
+                    (job_status, json.dumps(result, ensure_ascii=False), job_id),
+                )
+                if request_id:
+                    req_status = "needs_review" if needs_hitl else "approved"
+                    conn.execute(
+                        """
+                        UPDATE payment_requests SET
+                          subject = COALESCE(NULLIF(%s, ''), subject),
+                          counterparty_name = COALESCE(%s, counterparty_name),
+                          invoice_number = COALESCE(NULLIF(%s, ''), invoice_number),
+                          invoice_date = COALESCE(%s::date, invoice_date),
+                          pay_by = COALESCE(%s::date, pay_by),
+                          amount = COALESCE(%s, amount),
+                          status = %s,
+                          approved = %s,
+                          ocr_json = %s::jsonb,
+                          updated_at = now()
+                        WHERE id = %s
+                        """,
+                        (
+                            fields.get("subject"),
+                            fields.get("counterparty_name") or fields.get("payee_name"),
+                            fields.get("invoice_number"),
+                            _parse_date(fields.get("invoice_date")),
+                            _parse_date(fields.get("pay_by")),
+                            normalize_amount(fields.get("amount")),
+                            req_status,
+                            not needs_hitl,
+                            json.dumps(
+                                {
+                                    **result,
+                                    "hitl_required": needs_hitl,
+                                    "processing_status": job_status,
+                                    "job_id": job_id,
+                                },
+                                ensure_ascii=False,
+                            ),
+                            request_id,
+                        ),
+                    )
+        except Exception as exc:
+            log.exception("async pipeline failed job=%s", job_id)
+            with get_conn() as conn:
+                conn.execute(
+                    """
+                    UPDATE recognition_jobs
+                    SET status = 'error', error = %s, finished_at = now()
+                    WHERE id = %s
+                    """,
+                    (str(exc), job_id),
+                )
+                if request_id:
+                    conn.execute(
+                        """
+                        UPDATE payment_requests
+                        SET ocr_json = COALESCE(ocr_json, '{}'::jsonb) || %s::jsonb,
+                            status = 'needs_review',
+                            updated_at = now()
+                        WHERE id = %s
+                        """,
+                        (
+                            json.dumps(
+                                {
+                                    "hitl_required": True,
+                                    "processing_status": "error",
+                                    "error": str(exc),
+                                    "job_id": job_id,
+                                },
+                                ensure_ascii=False,
+                            ),
+                            request_id,
+                        ),
+                    )
+
+
+async def _enqueue_upload(
+    *,
+    filename: str,
+    content: bytes,
+    organization_id: str | None,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    suffix = Path(filename).suffix.lower() or ".bin"
+    job_id = uuid.uuid4()
+    dest = Path(settings.upload_dir) / f"{job_id}{suffix}"
+    dest.write_bytes(content)
+    with get_conn() as conn:
+        meta = _create_uploaded_job(
+            conn,
+            job_id=job_id,
+            filename=filename,
+            dest=dest,
+            organization_id=organization_id,
+        )
+    background_tasks.add_task(
+        _process_recognition_job,
+        meta["job_id"],
+        str(dest),
+        meta["request_id"],
+    )
+    return meta
 
 
 @app.post("/api/v1/documents/upload")
 async def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    organization_id: str | None = None,
     x_access_token: str | None = Header(default=None),
 ) -> dict:
+    """Загрузка одного файла: сразу uploaded + stub-заявка, OCR в фоне."""
     _check_token(x_access_token)
     if not file.filename:
         raise HTTPException(400, "filename required")
-
-    suffix = Path(file.filename).suffix.lower() or ".bin"
-    job_id = uuid.uuid4()
-    dest = Path(settings.upload_dir) / f"{job_id}{suffix}"
     content = await file.read()
-    dest.write_bytes(content)
+    if not content:
+        raise HTTPException(400, "empty file")
+    meta = await _enqueue_upload(
+        filename=file.filename,
+        content=content,
+        organization_id=organization_id,
+        background_tasks=background_tasks,
+    )
+    return {**meta, "result": None}
 
-    with get_conn() as conn:
-        conn.execute(
-            """
-            INSERT INTO recognition_jobs (id, filename, stored_path, status)
-            VALUES (%s, %s, %s, 'processing')
-            """,
-            (str(job_id), file.filename, str(dest)),
+
+@app.post("/api/v1/documents/upload-batch")
+async def upload_documents_batch(
+    background_tasks: BackgroundTasks,
+    files: list[UploadFile] = File(...),
+    organization_id: str | None = None,
+    x_access_token: str | None = Header(default=None),
+) -> dict:
+    """Пакетная загрузка PDF/изображений — очередь без блокировки UI."""
+    _check_token(x_access_token)
+    if not files:
+        raise HTTPException(400, "files required")
+    if len(files) > 40:
+        raise HTTPException(400, "max 40 files per batch")
+    items = []
+    for f in files:
+        if not f.filename:
+            continue
+        content = await f.read()
+        if not content:
+            continue
+        meta = await _enqueue_upload(
+            filename=f.filename,
+            content=content,
+            organization_id=organization_id,
+            background_tasks=background_tasks,
         )
-
-    try:
-        result = await extract_fields(str(dest))
-        status = "needs_hitl" if result["confidence"]["needs_hitl"] else "done"
-        with get_conn() as conn:
-            conn.execute(
-                """
-                UPDATE recognition_jobs
-                SET status = %s, result_json = %s::jsonb, finished_at = now()
-                WHERE id = %s
-                """,
-                (status, json.dumps(result, ensure_ascii=False), str(job_id)),
-            )
-        return {"job_id": str(job_id), "status": status, "result": result}
-    except Exception as exc:
-        log.exception("pipeline failed")
-        with get_conn() as conn:
-            conn.execute(
-                """
-                UPDATE recognition_jobs
-                SET status = 'error', error = %s, finished_at = now()
-                WHERE id = %s
-                """,
-                (str(exc), str(job_id)),
-            )
-        raise HTTPException(500, f"pipeline error: {exc}") from exc
+        items.append(meta)
+    if not items:
+        raise HTTPException(400, "no valid files")
+    return {"count": len(items), "items": items, "status": "uploaded"}
 
 
 @app.get("/api/v1/jobs/{job_id}")
@@ -712,44 +960,37 @@ async def get_job(
         ).fetchone()
     if not row:
         raise HTTPException(404, "job not found")
-    return {
-        "id": str(row["id"]),
-        "filename": row["filename"],
-        "status": row["status"],
-        "result": row["result_json"],
-        "error": row["error"],
-        "payment_request_id": str(row["payment_request_id"]) if row["payment_request_id"] else None,
-        "created_at": _iso(row["created_at"]),
-        "finished_at": _iso(row["finished_at"]),
-    }
+    return _job_row(dict(row), include_result=True)
 
 
 @app.get("/api/v1/jobs")
 async def list_jobs(
-    limit: int = 30, x_access_token: str | None = Header(default=None)
+    limit: int = 50,
+    status: str | None = None,
+    hitl_only: bool = False,
+    include_result: bool = False,
+    x_access_token: str | None = Header(default=None),
 ) -> dict:
     _check_token(x_access_token)
+    sql = """
+        SELECT id, filename, status, result_json, error, payment_request_id,
+               created_at, finished_at
+        FROM recognition_jobs
+        WHERE 1=1
+    """
+    params: list[Any] = []
+    if status:
+        sql += " AND status = %s"
+        params.append(status)
+    if hitl_only:
+        sql += " AND status IN ('needs_hitl', 'uploaded', 'processing', 'queued')"
+    sql += " ORDER BY created_at DESC LIMIT %s"
+    params.append(min(limit, 200))
     with get_conn() as conn:
-        rows = conn.execute(
-            """
-            SELECT id, filename, status, created_at, finished_at, payment_request_id
-            FROM recognition_jobs
-            ORDER BY created_at DESC
-            LIMIT %s
-            """,
-            (min(limit, 100),),
-        ).fetchall()
+        rows = conn.execute(sql, params).fetchall()
     return {
         "items": [
-            {
-                "id": str(r["id"]),
-                "filename": r["filename"],
-                "status": r["status"],
-                "payment_request_id": str(r["payment_request_id"]) if r["payment_request_id"] else None,
-                "created_at": _iso(r["created_at"]),
-                "finished_at": _iso(r["finished_at"]),
-            }
-            for r in rows
+            _job_row(dict(r), include_result=include_result or hitl_only) for r in rows
         ]
     }
 
@@ -1155,6 +1396,128 @@ async def delete_request(
     return {"ok": True, "id": request_id}
 
 
+def _apply_hitl_confirm(
+    conn,
+    job: dict,
+    *,
+    fields_override: dict | None,
+    applicant: str | None,
+    organization_id: str | None,
+    create_or_update_request: bool = True,
+) -> dict:
+    job_id = str(job["id"])
+    base_fields = {}
+    if job.get("result_json") and isinstance(job["result_json"], dict):
+        base_fields = dict(job["result_json"].get("fields") or {})
+    base_fields.update(fields_override or {})
+
+    conf = field_confidence(base_fields)
+    result = dict(job["result_json"] or {}) if isinstance(job.get("result_json"), dict) else {}
+    result["fields"] = base_fields
+    result["confidence"] = conf
+    result["hitl_required"] = False
+    result["hitl"] = {"action": "confirm", "at": datetime.utcnow().isoformat() + "Z"}
+
+    conn.execute(
+        """
+        UPDATE recognition_jobs
+        SET status = 'confirmed', result_json = %s::jsonb,
+            finished_at = coalesce(finished_at, now()), error = NULL
+        WHERE id = %s
+        """,
+        (json.dumps(result, ensure_ascii=False), job_id),
+    )
+
+    request_row = None
+    if not create_or_update_request:
+        return {
+            "job_id": job_id,
+            "status": "confirmed",
+            "fields": base_fields,
+            "confidence": conf,
+            "request": None,
+        }
+
+    ocr_json = {
+        "fields": base_fields,
+        "confidence": conf,
+        "job_id": job_id,
+        "mode": result.get("mode"),
+        "hitl_required": False,
+        "processing_status": "confirmed",
+    }
+    linked_id = str(job["payment_request_id"]) if job.get("payment_request_id") else None
+    if linked_id:
+        org_id, org_name = _resolve_org(conn, organization_id, None)
+        conn.execute(
+            """
+            UPDATE payment_requests SET
+              applicant = COALESCE(NULLIF(%s, ''), applicant),
+              subject = COALESCE(NULLIF(%s, ''), subject),
+              organization_id = COALESCE(%s, organization_id),
+              organization_name = COALESCE(%s, organization_name),
+              counterparty_name = COALESCE(%s, counterparty_name),
+              invoice_number = COALESCE(NULLIF(%s, ''), invoice_number),
+              invoice_date = COALESCE(%s::date, invoice_date),
+              pay_by = COALESCE(%s::date, pay_by),
+              amount = COALESCE(%s, amount),
+              status = 'approved',
+              approved = true,
+              ocr_json = %s::jsonb,
+              updated_at = now()
+            WHERE id = %s
+            """,
+            (
+                applicant or "HITL",
+                base_fields.get("subject"),
+                org_id,
+                org_name,
+                base_fields.get("counterparty_name") or base_fields.get("payee_name"),
+                base_fields.get("invoice_number"),
+                _parse_date(base_fields.get("invoice_date")),
+                _parse_date(base_fields.get("pay_by")),
+                normalize_amount(base_fields.get("amount")),
+                json.dumps(ocr_json, ensure_ascii=False),
+                linked_id,
+            ),
+        )
+        request_row = conn.execute(
+            _request_select() + " WHERE pr.id = %s", (linked_id,)
+        ).fetchone()
+    else:
+        payload = {
+            "applicant": applicant or "HITL",
+            "subject": base_fields.get("subject"),
+            "organization_id": organization_id,
+            "counterparty_name": base_fields.get("counterparty_name")
+            or base_fields.get("payee_name"),
+            "invoice_number": base_fields.get("invoice_number"),
+            "invoice_date": base_fields.get("invoice_date"),
+            "pay_by": base_fields.get("pay_by"),
+            "amount": base_fields.get("amount"),
+            "source_file": job["filename"],
+            "attachment_path": job.get("stored_path"),
+            "status": "approved",
+            "approved": True,
+        }
+        request_row = _insert_request(conn, payload, ocr_json)
+        conn.execute(
+            "UPDATE recognition_jobs SET payment_request_id = %s WHERE id = %s",
+            (str(request_row["id"]), job_id),
+        )
+        request_row = conn.execute(
+            _request_select() + " WHERE pr.id = %s", (str(request_row["id"]),)
+        ).fetchone()
+
+    return {
+        "job_id": job_id,
+        "status": "confirmed",
+        "fields": base_fields,
+        "confidence": conf,
+        "request": _row_request(request_row) if request_row else None,
+    }
+
+
 @app.post("/api/v1/jobs/{job_id}/confirm")
 async def hitl_confirm(
     job_id: str,
@@ -1166,75 +1529,16 @@ async def hitl_confirm(
         job = conn.execute(
             "SELECT * FROM recognition_jobs WHERE id = %s", (job_id,)
         ).fetchone()
-    if not job:
-        raise HTTPException(404, "job not found")
-
-    base_fields = {}
-    if job["result_json"] and isinstance(job["result_json"], dict):
-        base_fields = dict(job["result_json"].get("fields") or {})
-    base_fields.update(body.fields or {})
-
-    conf = field_confidence(base_fields)
-    status = "confirmed" if not conf["needs_hitl"] else "needs_hitl"
-
-    result = job["result_json"] if isinstance(job["result_json"], dict) else {}
-    result = dict(result or {})
-    result["fields"] = base_fields
-    result["confidence"] = conf
-    result["hitl"] = {"action": "confirm", "at": datetime.utcnow().isoformat() + "Z"}
-
-    request_row = None
-    with get_conn() as conn:
-        conn.execute(
-            """
-            UPDATE recognition_jobs
-            SET status = %s, result_json = %s::jsonb, finished_at = coalesce(finished_at, now())
-            WHERE id = %s
-            """,
-            (
-                status if not body.create_request else "confirmed",
-                json.dumps(result, ensure_ascii=False),
-                job_id,
-            ),
+        if not job:
+            raise HTTPException(404, "job not found")
+        return _apply_hitl_confirm(
+            conn,
+            dict(job),
+            fields_override=body.fields or {},
+            applicant=body.applicant,
+            organization_id=body.organization_id,
+            create_or_update_request=body.create_request,
         )
-        if body.create_request:
-            payload = {
-                "applicant": body.applicant or "HITL",
-                "subject": base_fields.get("subject"),
-                "organization_id": body.organization_id,
-                "counterparty_name": base_fields.get("counterparty_name")
-                or base_fields.get("payee_name"),
-                "invoice_number": base_fields.get("invoice_number"),
-                "invoice_date": base_fields.get("invoice_date"),
-                "pay_by": base_fields.get("pay_by"),
-                "amount": base_fields.get("amount"),
-                "source_file": job["filename"],
-                "attachment_path": job.get("stored_path"),
-                "status": "needs_review" if conf["needs_hitl"] else "approved",
-                "approved": not conf["needs_hitl"],
-            }
-            ocr_json = {
-                "fields": base_fields,
-                "confidence": conf,
-                "job_id": job_id,
-                "mode": result.get("mode"),
-            }
-            request_row = _insert_request(conn, payload, ocr_json)
-            conn.execute(
-                "UPDATE recognition_jobs SET payment_request_id = %s, status = 'confirmed' WHERE id = %s",
-                (str(request_row["id"]), job_id),
-            )
-            request_row = conn.execute(
-                _request_select() + " WHERE pr.id = %s", (str(request_row["id"]),)
-            ).fetchone()
-
-    return {
-        "job_id": job_id,
-        "status": "confirmed" if body.create_request else status,
-        "fields": base_fields,
-        "confidence": conf,
-        "request": _row_request(request_row) if request_row else None,
-    }
 
 
 @app.post("/api/v1/jobs/{job_id}/reject")
@@ -1246,7 +1550,8 @@ async def hitl_reject(
     _check_token(x_access_token)
     with get_conn() as conn:
         job = conn.execute(
-            "SELECT id, result_json FROM recognition_jobs WHERE id = %s", (job_id,)
+            "SELECT id, result_json, payment_request_id FROM recognition_jobs WHERE id = %s",
+            (job_id,),
         ).fetchone()
         if not job:
             raise HTTPException(404, "job not found")
@@ -1256,6 +1561,7 @@ async def hitl_reject(
             "reason": body.reason,
             "at": datetime.utcnow().isoformat() + "Z",
         }
+        result["hitl_required"] = False
         conn.execute(
             """
             UPDATE recognition_jobs
@@ -1264,7 +1570,86 @@ async def hitl_reject(
             """,
             (json.dumps(result, ensure_ascii=False), body.reason, job_id),
         )
+        if job.get("payment_request_id"):
+            conn.execute(
+                """
+                UPDATE payment_requests
+                SET status = 'rejected', send_to_payment = false,
+                    ocr_json = COALESCE(ocr_json, '{}'::jsonb) || %s::jsonb,
+                    updated_at = now()
+                WHERE id = %s
+                """,
+                (
+                    json.dumps(
+                        {"hitl_required": False, "processing_status": "rejected"},
+                        ensure_ascii=False,
+                    ),
+                    str(job["payment_request_id"]),
+                ),
+            )
     return {"job_id": job_id, "status": "rejected", "reason": body.reason}
+
+
+@app.post("/api/v1/jobs/bulk-confirm")
+async def hitl_bulk_confirm(
+    body: HitlBulkConfirm, x_access_token: str | None = Header(default=None)
+) -> dict:
+    """Пакетное подтверждение. По умолчанию только high-confidence (safe)."""
+    _check_token(x_access_token)
+    if not body.job_ids:
+        raise HTTPException(400, "job_ids required")
+    confirmed = []
+    skipped = []
+    with get_conn() as conn:
+        for jid in body.job_ids:
+            job = conn.execute(
+                "SELECT * FROM recognition_jobs WHERE id = %s", (jid,)
+            ).fetchone()
+            if not job:
+                skipped.append({"job_id": jid, "reason": "not_found"})
+                continue
+            if job["status"] in ("confirmed", "rejected"):
+                skipped.append({"job_id": jid, "reason": f"already_{job['status']}"})
+                continue
+            if job["status"] in ("uploaded", "processing", "queued"):
+                skipped.append({"job_id": jid, "reason": "still_processing"})
+                continue
+            result = job["result_json"] if isinstance(job["result_json"], dict) else {}
+            conf = (result or {}).get("confidence") or {}
+            if body.only_high_confidence and conf.get("needs_hitl", True):
+                skipped.append({"job_id": jid, "reason": "needs_hitl"})
+                continue
+            out = _apply_hitl_confirm(
+                conn,
+                dict(job),
+                fields_override={},
+                applicant=body.applicant,
+                organization_id=body.organization_id,
+                create_or_update_request=True,
+            )
+            confirmed.append(out["job_id"])
+    return {
+        "confirmed": confirmed,
+        "skipped": skipped,
+        "count": len(confirmed),
+    }
+
+
+@app.post("/api/v1/jobs/bulk-reject")
+async def hitl_bulk_reject(
+    body: HitlBulkReject, x_access_token: str | None = Header(default=None)
+) -> dict:
+    _check_token(x_access_token)
+    if not body.job_ids:
+        raise HTTPException(400, "job_ids required")
+    rejected = []
+    for jid in body.job_ids:
+        try:
+            await hitl_reject(jid, HitlReject(reason=body.reason), x_access_token)
+            rejected.append(jid)
+        except HTTPException:
+            continue
+    return {"rejected": rejected, "count": len(rejected)}
 
 
 # ── Payment sheets ──────────────────────────────────────────────────────────
