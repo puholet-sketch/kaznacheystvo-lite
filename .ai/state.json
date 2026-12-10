@@ -1,15 +1,17 @@
 {
   "v": 4,
   "updated": "2026-12-10",
-  "status": "bt_full_shipped",
-  "goal": "Полное покрытие БТ: заявки, ведомости PDF, справочники, шапка счетов",
-  "next": "smoke на Lenovo + правки по тестам пользователя",
-  "blockers": [],
+  "status": "pages_public",
+  "goal": "Public Pages UI + HTTPS API",
+  "next": "stabilize CF api-kazna.vzapare.ru connector; switch api-config from LHR",
+  "blockers": [
+    "CF tunnel connector flaky from Lenovo (1033 / control stream deadline)"
+  ],
   "hot_files": [
-    "api/app/main.py",
-    "ui/src/App.tsx",
-    "docs/BT_STATUS.md",
-    "api/app/pdf_sheet.py",
-    "api/sql/002_bt_full.sql"
+    "docs/api-config.json",
+    "deploy/build-pages.ps1",
+    "ui/src/api.ts",
+    "ui/vite.config.ts",
+    "README.md"
   ]
 }

@@ -24,3 +24,4 @@
 - ABBYY / Yandex Vision / Vision-LLM.
 - Жёсткий RBAC (роли soft).
 - Мобильное приложение.
+

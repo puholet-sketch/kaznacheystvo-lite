@@ -2,7 +2,9 @@
 
 Лайт-казначейство: заявки на оплату, OCR/LLM счетов, платёжные ведомости PDF, справочники.
 
-**Лендинг:** https://puholet-sketch.github.io/kaznacheystvo-lite/  
+**Приложение (GitHub Pages):** https://puholet-sketch.github.io/kaznacheystvo-lite/  
+**Публичный API:** `docs/api-config.json` → `apiBase` (сейчас localhost.run с Lenovo)  
+**CF hostname (готов):** https://api-kazna.vzapare.ru → `:3010` (ingress+DNS; connector на Lenovo часто даёт 1033)  
 **Репозиторий:** https://github.com/puholet-sketch/kaznacheystvo-lite  
 **БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)
 
@@ -39,11 +41,20 @@
 
 ## Как открыть
 
+**Публично:**
+
+- **UI:** https://puholet-sketch.github.io/kaznacheystvo-lite/
+- **API:** URL в `docs/api-config.json` (`apiBase`). CORS открыт. OCR только через API.
+
+Пересборка Pages: `pwsh deploy/build-pages.ps1` (синк live URL с Lenovo).
+
+**LAN (Lenovo):**
+
 - **UI:** http://192.168.1.39:3011/
 - **API health:** http://192.168.1.39:3010/health
 - **API docs:** http://192.168.1.39:3010/docs
 
-UI проксирует `/api` и `/health` (same-origin). Для публичного URL задайте `VITE_API_BASE` при сборке UI или оставьте пустым за reverse-proxy.
+LAN UI проксирует `/api` и `/health` (same-origin). Pages UI читает `api-config.json`.
 
 Опционально: `ACCESS_TOKEN` в `.env` + ввод токена в Настройки → Доступ.
 

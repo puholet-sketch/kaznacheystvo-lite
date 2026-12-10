@@ -1,6 +1,29 @@
-const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
+let API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
+let apiReady: Promise<void> | null = null;
 
 const TOKEN_KEY = "kazna_access_token";
+
+/** Load optional runtime override from public/api-config.json (Pages / gh-pages). */
+export function initApiBase(): Promise<void> {
+  if (!apiReady) {
+    apiReady = (async () => {
+      try {
+        const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
+        const res = await fetch(`${base}api-config.json`, { cache: "no-store" });
+        if (!res.ok) return;
+        const j = (await res.json()) as { apiBase?: string };
+        if (j.apiBase) API_BASE = String(j.apiBase).replace(/\/$/, "");
+      } catch {
+        /* keep VITE_API_BASE / same-origin */
+      }
+    })();
+  }
+  return apiReady;
+}
+
+export function getApiBase(): string {
+  return API_BASE;
+}
 
 export function getAccessToken(): string {
   return localStorage.getItem(TOKEN_KEY) || "";
@@ -12,6 +35,7 @@ export function setAccessToken(token: string) {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  await initApiBase();
   const headers = new Headers(init?.headers || {});
   const token = getAccessToken();
   if (token) headers.set("X-Access-Token", token);
