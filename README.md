@@ -2,15 +2,13 @@
 
 Лайт-казначейство: заявки на оплату, OCR/LLM счетов, платёжные ведомости PDF, справочники.
 
-**UI (основной):** https://kazna.vzapare.ru  
-**API:** https://api-kazna.vzapare.ru → Lenovo `:3010`  
-**Зеркало UI (GitHub Pages):** https://puholet-sketch.github.io/kaznacheystvo-lite/  
+**UI:** https://kazna.vzapare.ru → API `api-kazna` (статика на GitHub Pages custom domain; в адресной строке только kazna)  
+**API:** https://api-kazna.vzapare.ru → Lenovo `:3010` (ASUS cloudflared)  
 **Репозиторий:** https://github.com/puholet-sketch/kaznacheystvo-lite  
 **БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)
 
-> **Cloudflare:** named tunnel `kazna-public` (`01b3681a-…`). Connector: **WSL Ubuntu on ASUS** (`cloudflared-kazna.service`, `deploy/wsl-cloudflared-install.sh`) — Lenovo ISP/path cannot reliably `Registered tunnel connection`. Ingress origins → `192.168.1.39:3011/3010` (+ `api.vzapare.ru:8787`, `api-titan:3001`). Hostnames: `kazna`, `api-kazna`.  
-> **Caveat:** keep Amnezia off (or exclude CF/`argotunnel`) on the ASUS host that runs WSL cloudflared; clients of the site do not need VPN.  
-> **LHR (опциональный fallback):** `*.app.lhr.life` ротируется; primary всегда `https://api-kazna.vzapare.ru`.  
+> **Cloudflare:** named tunnel `kazna-public` (`01b3681a-…`). Sole connector: **ASUS** pinned `cloudflared-2024.12.2` — **no** `GODEBUG` tlskyber. Lenovo tunnel **masked**. Ingress: `api-kazna` / `api` / `api-titan` only (UI hostname **not** via tunnel).  
+> **UI DNS:** `kazna.vzapare.ru` CNAME → `puholet-sketch.github.io` (proxied). Do not thrash a healthy Registered connector.  
 > **LAN:** http://192.168.1.39:3011 (UI) / http://192.168.1.39:3010 (API).
 
 ## Что умеет
@@ -48,13 +46,10 @@
 
 **Публично:**
 
-- **UI:** https://kazna.vzapare.ru (CF tunnel → nginx `:3011`)
-- **API:** https://api-kazna.vzapare.ru (`/health`, `/api/v1/…`). CORS: `kazna.vzapare.ru` + GitHub Pages + LAN.
-- **Зеркало:** https://puholet-sketch.github.io/kaznacheystvo-lite/ (тот же `apiBase`). OCR только через API (`:3020` не публикуется).
+- **UI:** https://kazna.vzapare.ru (piBase → pi-kazna). Не использовать github.io в адресной строке.
+- **API:** https://api-kazna.vzapare.ru (/health, /api/v1/…). CORS: kazna.vzapare.ru + Pages + LAN.
 
-Пересборка Pages: `pwsh deploy/build-pages.ps1`  
-(`VITE_API_BASE=https://api-kazna.vzapare.ru`, `docs/api-config.json`).
-
+Пересборка Pages: pwsh deploy/build-pages.ps1 (для custom domain задайте VITE_BASE=/).
 **LAN (Lenovo):**
 
 - **UI:** http://192.168.1.39:3011/

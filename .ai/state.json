@@ -1,1 +1,14 @@
-{"v":4,"updated":"2026-12-11","status":"cf_asus_live","goal":"Stable CF hosting kazna.vzapare.ru","next":"Optional: prune competing ASUS *.cmd launchers; keep only run-kazna-tunnel + keepup","blockers":[],"hot_files":["deploy/cf-asus-connector.ps1","deploy/diagnose-and-fix-tunnel.sh","README.md","deploy/cf-bring-up.sh"]}
+{
+  "v": 4,
+  "updated": "2026-12-11",
+  "status": "ui_on_kazna_pages_domain",
+  "goal": "Stable CF hosting kazna.vzapare.ru",
+  "next": "Optional: Cloudflare Pages project if leaving GitHub origin; keep api tunnel healthy",
+  "blockers": [],
+  "hot_files": [
+    "docs/CNAME",
+    "docs/api-config.json",
+    "deploy/cf-asus-connector.ps1",
+    "README.md"
+  ]
+}

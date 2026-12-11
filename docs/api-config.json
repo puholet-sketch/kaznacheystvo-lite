@@ -1,8 +1,7 @@
 {
-  "note": "UI on GitHub Pages CDN; API via CF tunnel api-kazna. Public kazna.vzapare.ru tunnel assets flaky.",
+  "uiPublic": "https://kazna.vzapare.ru",
   "apiBase": "https://api-kazna.vzapare.ru",
-  "preferredApiBase": "https://api-kazna.vzapare.ru",
   "fallbackApiBase": "https://api-kazna.vzapare.ru",
-  "uiPublic": "https://puholet-sketch.github.io/kaznacheystvo-lite/",
-  "cfStatus": "api-tunnel"
+  "note": "UI at https://kazna.vzapare.ru (GH Pages custom domain). API via CF tunnel api-kazna.",
+  "preferredApiBase": "https://api-kazna.vzapare.ru"
 }
