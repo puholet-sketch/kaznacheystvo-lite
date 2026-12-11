@@ -247,6 +247,35 @@ table.requests td.col-send input[type="checkbox"] {
   line-height: 1.45;
 }
 
+.sheets-howto {
+  margin: 0.85rem 0 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--accent-soft, #d8eeef);
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.sheets-howto--warn {
+  background: var(--warn-soft, #fff6e8);
+  border-color: #efd59a;
+}
+
+.sheets-howto strong {
+  color: var(--ink);
+}
+
+.empty-state {
+  padding: 1.25rem 0.5rem 0.5rem;
+  text-align: center;
+}
+
+.empty-state p {
+  margin: 0.35rem 0;
+}
+
 .panel {
   background: rgba(255, 255, 255, 0.78);
   border: 1px solid var(--line);

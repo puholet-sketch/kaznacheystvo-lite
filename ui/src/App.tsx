@@ -1003,38 +1003,42 @@ export default function App() {
           <section className="panel">
             <div className="toolbar">
               <h2 style={{ margin: 0, flex: 1 }}>Платежные ведомости</h2>
+              <button type="button" className="btn btn-ghost" onClick={() => setPage("requests")}>
+                Открыть заявки
+              </button>
               <button
                 className="btn btn-accent"
                 disabled={loading || sendCount === 0}
                 onClick={() => void createSheet()}
                 title={
                   sendCount === 0
-                    ? "Нет заявок с галочкой «На оплату». Отметьте их на странице Заявки."
-                    : `Сформировать из ${sendCount} заявок с «На оплату»`
+                    ? "Сначала отметьте заявки галочкой «На оплату» в разделе Заявки"
+                    : `В ведомость войдут ${sendCount} заявок с «На оплату»`
                 }
               >
-                Сформировать из заявок «На оплату» ({sendCount})
+                {sendCount === 0
+                  ? "Сформировать — нет отмеченных заявок"
+                  : `Сформировать из отмеченных на оплату (${sendCount})`}
               </button>
             </div>
-            <p className="hint-line muted">
+            <div className={`sheets-howto${sendCount === 0 ? " sheets-howto--warn" : ""}`}>
+              <strong>Отбор не на этой странице.</strong> Галочки «На оплату» стоят в разделе{" "}
+              <button type="button" className="linkish" onClick={() => setPage("requests")}>
+                Заявки
+              </button>
               {sendCount === 0 ? (
                 <>
-                  Нет отмеченных заявок. Перейдите в{" "}
-                  <button type="button" className="linkish" onClick={() => setPage("requests")}>
-                    Заявки
-                  </button>{" "}
-                  и поставьте галочки в колонке «На оплату».
+                  {" "}
+                  — отметьте нужные строки, затем вернитесь сюда и нажмите «Сформировать».
                 </>
               ) : (
                 <>
-                  Будут включены {sendCount} заявки(ок) с галочкой «На оплату» (не оплаченные). Изменить отбор — в{" "}
-                  <button type="button" className="linkish" onClick={() => setPage("requests")}>
-                    Заявки
-                  </button>
-                  .
+                  {" "}
+                  · сейчас отмечено: <strong>{sendCount}</strong> (не оплаченные). Здесь только список уже
+                  созданных ведомостей.
                 </>
               )}
-            </p>
+            </div>
             <div className="table-wrap" style={{ marginTop: "1rem" }}>
               <table className="requests">
                 <thead>
@@ -1075,7 +1079,18 @@ export default function App() {
                   ))}
                 </tbody>
               </table>
-              {sheets.length === 0 && <p className="loading">Ведомостей пока нет.</p>}
+              {sheets.length === 0 && (
+                <div className="empty-state">
+                  <p>Ведомостей пока нет.</p>
+                  <p className="muted">
+                    Чтобы создать первую: откройте{" "}
+                    <button type="button" className="linkish" onClick={() => setPage("requests")}>
+                      Заявки
+                    </button>
+                    , поставьте галочки в колонке «На оплату», затем нажмите «Сформировать» выше.
+                  </p>
+                </div>
+              )}
             </div>
             {selectedSheet && (
               <div className="sheet-detail">
