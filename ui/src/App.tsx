@@ -712,7 +712,16 @@ export default function App() {
                 <button className="btn btn-primary" onClick={openCreate}>
                   Создать заявку
                 </button>
-                <button className="btn btn-accent" disabled={loading || sendCount === 0} onClick={() => void createSheet()}>
+                <button
+                  className="btn btn-accent"
+                  disabled={loading || sendCount === 0}
+                  onClick={() => void createSheet()}
+                  title={
+                    sendCount === 0
+                      ? "Отметьте заявки галочкой в колонке «На оплату»"
+                      : `Сформировать ведомость из ${sendCount} заявок с «На оплату»`
+                  }
+                >
                   Создать платёжную ведомость ({sendCount})
                 </button>
               </div>
@@ -832,8 +841,11 @@ export default function App() {
                     </button>
                     {reviewQueue.length > 0 && (
                       <button
-                        className="btn btn-accent"
+                        className="btn btn-accent has-tip"
                         onClick={() => void openJobReview(reviewQueue[0].id, reviewQueue)}
+                        title="Очередь документов после OCR/LLM для ручной проверки (HITL): открыть, поправить поля, подтвердить или отклонить"
+                        data-tooltip="Очередь документов после OCR/LLM для ручной проверки (HITL): открыть, поправить поля, подтвердить или отклонить"
+                        aria-label={`HITL очередь: ${reviewQueue.length} документов на ручную проверку`}
                       >
                         HITL очередь ({reviewQueue.length})
                       </button>
@@ -911,11 +923,17 @@ export default function App() {
 
             <section className="panel">
               <h2>Заявки</h2>
+              <p className="hint-line muted">
+                Галочка в колонке «На оплату» — отбор для платёжной ведомости. Затем «Создать платёжную ведомость» или раздел
+                «Платежные ведомости».
+              </p>
               <div className="table-wrap">
                 <table className="requests">
                   <thead>
                     <tr>
-                      <th title="Передать на оплату">→</th>
+                      <th className="col-send" title="Отметить заявку для включения в платёжную ведомость">
+                        На оплату
+                      </th>
                       <th>№</th>
                       <th>Организация</th>
                       <th>Заявитель</th>
@@ -939,9 +957,10 @@ export default function App() {
                         onDoubleClick={() => openEdit(r)}
                         title="Двойной клик — редактировать"
                       >
-                        <td>
+                        <td className="col-send">
                           <input
                             type="checkbox"
+                            aria-label={`На оплату: ${r.number}`}
                             checked={!!r.send_to_payment}
                             onChange={() => void toggleSend(r)}
                           />
@@ -984,10 +1003,38 @@ export default function App() {
           <section className="panel">
             <div className="toolbar">
               <h2 style={{ margin: 0, flex: 1 }}>Платежные ведомости</h2>
-              <button className="btn btn-accent" disabled={loading || sendCount === 0} onClick={() => void createSheet()}>
-                Сформировать из отмеченных ({sendCount})
+              <button
+                className="btn btn-accent"
+                disabled={loading || sendCount === 0}
+                onClick={() => void createSheet()}
+                title={
+                  sendCount === 0
+                    ? "Нет заявок с галочкой «На оплату». Отметьте их на странице Заявки."
+                    : `Сформировать из ${sendCount} заявок с «На оплату»`
+                }
+              >
+                Сформировать из заявок «На оплату» ({sendCount})
               </button>
             </div>
+            <p className="hint-line muted">
+              {sendCount === 0 ? (
+                <>
+                  Нет отмеченных заявок. Перейдите в{" "}
+                  <button type="button" className="linkish" onClick={() => setPage("requests")}>
+                    Заявки
+                  </button>{" "}
+                  и поставьте галочки в колонке «На оплату».
+                </>
+              ) : (
+                <>
+                  Будут включены {sendCount} заявки(ок) с галочкой «На оплату» (не оплаченные). Изменить отбор — в{" "}
+                  <button type="button" className="linkish" onClick={() => setPage("requests")}>
+                    Заявки
+                  </button>
+                  .
+                </>
+              )}
+            </p>
             <div className="table-wrap" style={{ marginTop: "1rem" }}>
               <table className="requests">
                 <thead>

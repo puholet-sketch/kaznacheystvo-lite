@@ -1,15 +1,15 @@
 {
   "v": 4,
   "updated": "2026-12-11",
-  "status": "cf_stable_hosting",
+  "status": "cf_stable_live",
   "goal": "Stable CF hosting kazna.vzapare.ru",
-  "next": "Verify create/list via api-kazna from ASUS after deploy",
+  "next": "Optional: clean leftover deploy/*tunnel* one-off scripts",
   "blockers": [],
   "hot_files": [
+    "ui/src/App.tsx",
+    "ui/src/styles.css",
+    "README.md",
     "docs/api-config.json",
-    "deploy/cf-bring-up.sh",
-    "api/app/main.py",
-    "ui/src/api.ts",
-    "README.md"
+    "deploy/cf-bring-up.sh"
   ]
 }
