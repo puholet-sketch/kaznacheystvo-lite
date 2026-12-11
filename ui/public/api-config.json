@@ -1,7 +1,7 @@
 {
-  "uiPublic": "https://kazna.vzapare.ru",
+  "note": "UI https://kazna.vzapare.ru (Pages custom domain + jsDelivr assets). API api-kazna tunnel.",
   "apiBase": "https://api-kazna.vzapare.ru",
+  "preferredApiBase": "https://api-kazna.vzapare.ru",
   "fallbackApiBase": "https://api-kazna.vzapare.ru",
-  "note": "UI at https://kazna.vzapare.ru (GH Pages custom domain). API via CF tunnel api-kazna.",
-  "preferredApiBase": "https://api-kazna.vzapare.ru"
+  "uiPublic": "https://kazna.vzapare.ru"
 }
