@@ -1,11 +1,12 @@
 {
   "v": 4,
   "updated": "2026-12-11",
-  "status": "ui_on_kazna_pages_domain",
+  "status": "kazna_pages_jsdelivr_ok",
   "goal": "Stable CF hosting kazna.vzapare.ru",
-  "next": "Optional: Cloudflare Pages project if leaving GitHub origin; keep api tunnel healthy",
+  "next": "Optional Amnezia MTU so same-origin /assets work without jsDelivr",
   "blockers": [],
   "hot_files": [
+    "docs/index.html",
     "docs/CNAME",
     "docs/api-config.json",
     "deploy/cf-asus-connector.ps1",

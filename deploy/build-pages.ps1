@@ -55,4 +55,19 @@ foreach ($k in $preserved.Keys) {
   [System.IO.File]::WriteAllText((Join-Path $docs $k), $preserved[$k], $utf8)
 }
 
+
+# Rewrite large assets to jsDelivr so Amnezia/CF truncation does not blank SPA
+$cdn = "https://cdn.jsdelivr.net/gh/puholet-sketch/kaznacheystvo-lite@main/docs"
+foreach ($name in @("index.html", "404.html")) {
+  $p = Join-Path $docs $name
+  if (-not (Test-Path $p)) { continue }
+  $html = [IO.File]::ReadAllText($p)
+  $html = [regex]::Replace($html, 'src="(/assets/[^"]+)"', "src=`"$cdn`$1`"")
+  $html = [regex]::Replace($html, 'href="(/assets/[^"]+)"', "href=`"$cdn`$1`"")
+  if ($html -notmatch 'canonical') {
+    $html = $html -replace '<title>', "<link rel=`"canonical`" href=`"https://kazna.vzapare.ru/`" />`n    <title>"
+  }
+  [IO.File]::WriteAllText($p, $html)
+}
+Write-Host "Rewrote asset URLs to jsDelivr CDN"
 Write-Host "Built Pages assets into $docs"
