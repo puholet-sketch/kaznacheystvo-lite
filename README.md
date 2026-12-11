@@ -8,8 +8,9 @@
 **Репозиторий:** https://github.com/puholet-sketch/kaznacheystvo-lite  
 **БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)
 
-> **Cloudflare:** named tunnel `kazna-public` (`4d541cc2-…`) на Lenovo (`samostroy-tunnel.service`). Hostnames: `kazna`→`:3011`, `api-kazna`→`:3010`, плюс `api.vzapare.ru`→`:8787` и `api-titan.vzapare.ru`→`:3001` (не трогать). Старый tunnel `samostroy` (`ab87fe84-…`) down — не использовать.  
-> **LHR (опциональный fallback):** `*.app.lhr.life` ротируется; хранится в `fallbackApiBase` / `~/.config/kaznacheystvo-lite/public_api_url`. Primary всегда `https://api-kazna.vzapare.ru`.  
+> **Cloudflare:** named tunnel `kazna-public` (`01b3681a-…`). Connector: **WSL Ubuntu on ASUS** (`cloudflared-kazna.service`, `deploy/wsl-cloudflared-install.sh`) — Lenovo ISP/path cannot reliably `Registered tunnel connection`. Ingress origins → `192.168.1.39:3011/3010` (+ `api.vzapare.ru:8787`, `api-titan:3001`). Hostnames: `kazna`, `api-kazna`.  
+> **Caveat:** keep Amnezia off (or exclude CF/`argotunnel`) on the ASUS host that runs WSL cloudflared; clients of the site do not need VPN.  
+> **LHR (опциональный fallback):** `*.app.lhr.life` ротируется; primary всегда `https://api-kazna.vzapare.ru`.  
 > **LAN:** http://192.168.1.39:3011 (UI) / http://192.168.1.39:3010 (API).
 
 ## Что умеет

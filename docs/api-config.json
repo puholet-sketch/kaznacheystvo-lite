@@ -1,6 +1,8 @@
 {
-  "note": "Primary CF tunnel; LHR is optional fallback only. LAN UI uses nginx same-origin.",
+  "note": "UI on GitHub Pages CDN; API via CF tunnel api-kazna. Public kazna.vzapare.ru tunnel assets flaky.",
   "apiBase": "https://api-kazna.vzapare.ru",
   "preferredApiBase": "https://api-kazna.vzapare.ru",
-  "fallbackApiBase": "https://a16942280a6c20.app.lhr.life"
+  "fallbackApiBase": "https://api-kazna.vzapare.ru",
+  "uiPublic": "https://puholet-sketch.github.io/kaznacheystvo-lite/",
+  "cfStatus": "api-tunnel"
 }
