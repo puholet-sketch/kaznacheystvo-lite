@@ -59,9 +59,16 @@ Pages UI читает `docs/api-config.json` → `apiBase: https://api-kazna.vza
 ## Recovery: баннер UI «Нет связи с API»
 
 1. CORS: origin браузера (`http://` vs `https://`) есть в списке → ACAO в ответе `/health`
-2. Tunnel: `docker ps` → `kazna-cf-mtu` Up; лог `Registered tunnel connection`; `https://api-kazna.vzapare.ru/health` = 200
-3. Windows IPv6 Happy Eyeballs: если DNS/прокси странно режет — проверить grey-cloud UI и прямой AAAA/A
-4. Пока нет GH Pages cert → открывать UI по **`http://kazna.vzapare.ru`**
+2. Tunnel: `docker ps` → `kazna-cf-mtu` Up; лог `Registered tunnel connection`; `curl -4 -m 12 https://api-kazna.vzapare.ru/health` = 200
+3. **IPv6 Happy Eyeballs (частая причина у коллег вне LAN):** CF для orange `api-kazna` отдаёт и A, и AAAA. Windows/браузер сначала лезет в AAAA; битый IPv6-путь → таймаут → баннер «Нет связи», хотя IPv4 жив. Проверка: `Resolve-DnsName api-kazna.vzapare.ru -Type AAAA` непусто + `curl.exe -4 --ssl-no-revoke -m 12 https://api-kazna.vzapare.ru/health` = 200.
+4. Пока нет GH Pages cert → открывать UI по **`http://kazna.vzapare.ru`** (не https), затем «Повторить».
+5. Тот же Wi‑Fi что Lenovo → запасной UI `http://192.168.1.39:3011`. Amnezia клиентам **не** нужна.
+
+### Mitigation IPv6 (без Amnezia у клиентов)
+
+- Cloudflare Dashboard → зона `vzapare.ru` → **Network** → **IPv6 Compatibility** → **Off** (если зона не залочена). Убирает AAAA у proxied-хостов, в т.ч. `api-kazna`. UI `kazna` остаётся grey-cloud — не оранжевить.
+- AAAA у orange-записей вручную не удаляются — ими управляет CF.
+- Не поднимать Windows cloudflared и не dual `samostroy-tunnel` «от IPv6».
 
 ## Health checklist
 

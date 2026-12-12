@@ -1,10 +1,12 @@
 {
   "v": 4,
   "updated": "2026-12-12",
-  "status": "public_canon_stable",
+  "status": "api_up_ipv6_locked",
   "goal": "Pages grey UI + api-kazna tunnel orange; sole kazna-cf-mtu; CORS http+https",
-  "next": "При сбое UI→API: docs/PUBLIC_DEPLOY.md recovery (CORS → tunnel → IPv6); не dual CF",
-  "blockers": [],
+  "next": "CF Dashboard Network→IPv6 Compatibility Off OR recreate API token with Zone Settings Edit; then recheck dig AAAA empty",
+  "blockers": [
+    "CF token only dns_records+zone:read; settings/ipv6 GET+PATCH → 9109 Unauthorized; AAAA still advertised"
+  ],
   "hot_files": [
     "docs/PUBLIC_DEPLOY.md",
     "api/app/config.py",
