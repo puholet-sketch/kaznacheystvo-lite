@@ -2,14 +2,16 @@
 
 Лайт-казначейство: заявки на оплату, OCR/LLM счетов, платёжные ведомости PDF, справочники.
 
-**UI:** https://kazna.vzapare.ru → API `api-kazna` (статика на GitHub Pages custom domain; в адресной строке только kazna)  
-**API:** https://api-kazna.vzapare.ru → Lenovo `:3010` (ASUS cloudflared)  
+**UI:** `http://kazna.vzapare.ru` (Pages custom domain; HTTPS когда GH cert готов) → API `api-kazna`  
+**API:** https://api-kazna.vzapare.ru → Lenovo `:3010`  
 **Репозиторий:** https://github.com/puholet-sketch/kaznacheystvo-lite  
-**БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)
+**БТ:** [`Казначейство лайт.docx`](./Казначейство%20лайт.docx) · статус: [`docs/BT_STATUS.md`](./docs/BT_STATUS.md)  
+**Публичный канон (SSOT):** [`docs/PUBLIC_DEPLOY.md`](./docs/PUBLIC_DEPLOY.md) · старт: [`START_KAZNA_CURSOR.txt`](./START_KAZNA_CURSOR.txt)
 
-> **Cloudflare:** named tunnel `kazna-public` (`01b3681a-…`). Sole connector: **ASUS** pinned `cloudflared-2024.12.2` — **no** `GODEBUG` tlskyber. Lenovo tunnel **masked**. Ingress: `api-kazna` / `api` / `api-titan` only (UI hostname **not** via tunnel).  
-> **UI DNS:** `kazna.vzapare.ru` CNAME → `puholet-sketch.github.io` (proxied). Do not thrash a healthy Registered connector.  
-> **LAN:** http://192.168.1.39:3011 (UI) / http://192.168.1.39:3010 (API).
+> **Cloudflare:** tunnel `kazna-public`. Sole connector: Lenovo Docker **`kazna-cf-mtu`** (MTU 1280). Windows CF **disabled**.  
+> **UI DNS:** `kazna` CNAME → `puholet-sketch.github.io`, **grey-cloud** (не orange). API — tunnel/orange.  
+> **CORS:** `http://` + `https://` kazna.vzapare.ru (+ Pages + LAN). Amnezia — только Lenovo edge при необходимости.  
+> **LAN:** http://192.168.1.39:3011 (UI) / http://192.168.1.39:3010 (API).  
 
 ## Что умеет
 
@@ -46,26 +48,27 @@
 
 **Публично:**
 
-- **UI:** https://kazna.vzapare.ru (piBase → pi-kazna). Не использовать github.io в адресной строке.
-- **API:** https://api-kazna.vzapare.ru (/health, /api/v1/…). CORS: kazna.vzapare.ru + Pages + LAN.
+- **UI:** http://kazna.vzapare.ru (`apiBase` → `api-kazna`). Не использовать github.io в адресной строке.
+- **API:** https://api-kazna.vzapare.ru (/health, /api/v1/…). CORS: http+https kazna + Pages + LAN.
 
-Пересборка Pages: pwsh deploy/build-pages.ps1 (для custom domain задайте VITE_BASE=/).
+Пересборка Pages: `pwsh deploy/build-pages.ps1` (для custom domain `VITE_BASE=/`).
+
 **LAN (Lenovo):**
 
 - **UI:** http://192.168.1.39:3011/
 - **API health:** http://192.168.1.39:3010/health
 - **API docs:** http://192.168.1.39:3010/docs
 
-LAN UI проксирует `/api` и `/health` (same-origin). CF/Pages UI читают `api-config.json` → `api-kazna`.
+LAN UI проксирует `/api` и `/health` (same-origin). Pages UI читает `api-config.json` → `api-kazna`.
 
 Опционально: `ACCESS_TOKEN` в `.env` + ввод токена в Настройки → Доступ.
 
 ### Cloudflare tunnel (Lenovo)
 
 ```bash
-systemctl --user status samostroy-tunnel.service
-# bring-up / refresh ingress+DNS (safe for api/api-titan):
-bash ~/kaznacheystvo-lite/deploy/cf-bring-up.sh
+docker ps --filter name=kazna-cf-mtu
+docker logs kazna-cf-mtu --tail 20
+# полный канон: docs/PUBLIC_DEPLOY.md
 ```
 
 ## Запуск на Lenovo

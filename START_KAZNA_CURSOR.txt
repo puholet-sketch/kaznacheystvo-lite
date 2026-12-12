@@ -1,0 +1,7 @@
+Казначейство Лайт — старт без thrash
+
+1) Канон: docs/PUBLIC_DEPLOY.md (+ .ai/state.json)
+2) UI: http://kazna.vzapare.ru (Pages, DNS grey). API: https://api-kazna.vzapare.ru
+3) Sole CF: Lenovo docker kazna-cf-mtu (MTU 1280). Не Windows CF, не dual samostroy-tunnel.
+4) CORS: http+https kazna.vzapare.ru (api/app/config.py). Баннер «Нет связи» → CORS → tunnel → IPv6.
+5) Синк: pwsh deploy/sync-to-lenovo.ps1  |  Lenovo: ~/kaznacheystvo-lite

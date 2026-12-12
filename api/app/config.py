@@ -16,8 +16,10 @@ class Settings(BaseSettings):
     # Если задан — все /api/* требуют заголовок X-Access-Token (LAN без токена)
     access_token: str = ""
     # CSV origins for browser UI (CF + Pages + LAN). Empty = allow all.
+    # Include http://kazna.vzapare.ru while custom-domain HTTPS cert is pending.
     cors_origins: str = (
         "https://kazna.vzapare.ru,"
+        "http://kazna.vzapare.ru,"
         "https://puholet-sketch.github.io,"
         "http://192.168.1.39:3011,"
         "http://127.0.0.1:3011,"

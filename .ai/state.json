@@ -1,15 +1,15 @@
 {
   "v": 4,
-  "updated": "2026-12-11",
-  "status": "kazna_pages_jsdelivr_ok",
-  "goal": "Stable CF hosting kazna.vzapare.ru",
-  "next": "Optional Amnezia MTU so same-origin /assets work without jsDelivr",
+  "updated": "2026-12-12",
+  "status": "public_canon_stable",
+  "goal": "Pages grey UI + api-kazna tunnel orange; sole kazna-cf-mtu; CORS http+https",
+  "next": "При сбое UI→API: docs/PUBLIC_DEPLOY.md recovery (CORS → tunnel → IPv6); не dual CF",
   "blockers": [],
   "hot_files": [
-    "docs/index.html",
-    "docs/CNAME",
-    "docs/api-config.json",
-    "deploy/cf-asus-connector.ps1",
-    "README.md"
+    "docs/PUBLIC_DEPLOY.md",
+    "api/app/config.py",
+    "HANDOFF_LENOVO.md",
+    ".env.example",
+    "START_KAZNA_CURSOR.txt"
   ]
 }

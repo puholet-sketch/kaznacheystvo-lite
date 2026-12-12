@@ -1,0 +1,21 @@
+---
+description: Казначейство Лайт — публичный деплой (не thrash tunnel/DNS/CORS)
+globs:
+  - docs/PUBLIC_DEPLOY.md
+  - deploy/**
+  - api/app/config.py
+  - HANDOFF_LENOVO.md
+  - .env.example
+alwaysApply: true
+---
+
+# Казна public deploy
+
+Канон: `docs/PUBLIC_DEPLOY.md`. Старт: `START_KAZNA_CURSOR.txt`.
+
+- UI: Pages на `kazna.vzapare.ru`, DNS **grey-cloud** (не orange). До cert — `http://`.
+- API: `https://api-kazna.vzapare.ru` → Lenovo `:3010` через tunnel `kazna-public`.
+- Sole connector: Docker **`kazna-cf-mtu`** (MTU 1280). Не Windows CF, не dual `samostroy-tunnel`.
+- CORS: **оба** `http://kazna.vzapare.ru` и `https://kazna.vzapare.ru` (+ Pages + LAN).
+- Клиентам Amnezia не нужна; на Lenovo — только если CF Register с Wi‑Fi падает.
+- Баннер «Нет связи с API»: CORS → health tunnel → IPv6 Happy Eyeballs. Не рестартить здоровый Registered.
