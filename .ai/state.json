@@ -1,17 +1,14 @@
 {
   "v": 4,
-  "updated": "2026-12-12",
-  "status": "api_up_ipv6_locked",
+  "updated": "2026-12-17",
+  "status": "stable-pending-client-confirm",
   "goal": "Pages grey UI + api-kazna tunnel orange; sole kazna-cf-mtu; CORS http+https",
-  "next": "CF Dashboard Network→IPv6 Compatibility Off OR recreate API token with Zone Settings Edit; then recheck dig AAAA empty",
-  "blockers": [
-    "CF token only dns_records+zone:read; settings/ipv6 GET+PATCH → 9109 Unauthorized; AAAA still advertised"
-  ],
+  "next": "Confirm colleague banner 'Нет связи с API' is gone. User: revoke CF settings token; rm ~/.config/kaznacheystvo/cf_api_token_settings on Lenovo.",
+  "blockers": [],
   "hot_files": [
     "docs/PUBLIC_DEPLOY.md",
-    "api/app/config.py",
-    "HANDOFF_LENOVO.md",
-    ".env.example",
+    "deploy/disable-zone-ipv6.sh",
+    "docs/api-config.json",
     "START_KAZNA_CURSOR.txt"
   ]
 }
